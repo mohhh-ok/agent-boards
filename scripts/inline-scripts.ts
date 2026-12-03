@@ -13,14 +13,21 @@ const ownDir = (page: string) => `${page.replace(/\.html$/, "")}/`;
 
 const SCRIPT = /<script src="([^"]+)"><\/script>(\n?)/g;
 
+// The page's own scripts (reportboard/…), in the order the page loads them
+export function ownScripts(page: string): string[] {
+  return [...read(page).matchAll(SCRIPT)].map(([, src]) => src).filter((src) => src.startsWith(ownDir(page)));
+}
+
 // joinOwnScripts: the page's own scripts, where they follow one another, become one <script>. happy-dom runs each
-// script inside a function of its own, so the top-level names of one would not be seen by the next as in a browser
-export function pageWithScripts(page: string, { joinOwnScripts = false }: { joinOwnScripts?: boolean } = {}): string {
+// script inside a function of its own, so the top-level names of one would not be seen by the next as in a browser.
+// ownScriptsUpTo: the page as it stands while it loads, its own scripts after this one not loaded yet
+export function pageWithScripts(page: string, { joinOwnScripts = false, ownScriptsUpTo }: { joinOwnScripts?: boolean; ownScriptsUpTo?: string } = {}): string {
   const own = ownDir(page);
   const html = read(page).replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, href: string) => `<style>\n${read(href)}</style>`);
   let out = "";
   let at = 0;
   let joined: string[] = [];
+  let loading = true;
   const endJoined = () => {
     if (joined.length > 0) out += `<script>${joined.join("")}</script>\n`;
     joined = [];
@@ -29,6 +36,8 @@ export function pageWithScripts(page: string, { joinOwnScripts = false }: { join
     if (index !== at) endJoined();
     out += html.slice(at, index);
     at = index + tag.length;
+    if (src.startsWith(own) && !loading) continue;
+    if (src === ownScriptsUpTo) loading = false;
     if (joinOwnScripts && src.startsWith(own)) joined.push(read(src));
     else {
       endJoined();

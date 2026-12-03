@@ -84,6 +84,21 @@ function layoutCards() {
   $cards.style.height = `${window.CommentCards.stackCards(items)}px`;
 }
 
+// Registered here and not in report.js: the browser calls them on its own, and may do so before this file has loaded.
+// Opening a row changes the page's height without a scroll
+new ResizeObserver(() => {
+  updateCurrentSection();
+  layoutCards();
+}).observe(document.body);
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    measureRows();
+    layoutCards();
+  }, 100);
+});
+
 const showLost = () => {
   if (narrow.matches) $comments.classList.remove("is-open");
   document.getElementById("lost-comments")?.scrollIntoView({ block: "start" });

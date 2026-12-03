@@ -169,11 +169,6 @@ function updateCurrentSection() {
   for (const a of links) a.classList.toggle("is-current", a === current);
 }
 window.addEventListener("scroll", updateCurrentSection, { passive: true });
-// Opening a row changes the page's height without a scroll
-new ResizeObserver(() => {
-  updateCurrentSection();
-  layoutCards();
-}).observe(document.body);
 // The bar wraps in a narrow window, and the line about the last send lies under it; what sticks or scrolls under them
 // follows (the contents, the list of comments, jumps to a heading). The report itself is not moved
 const $topbar = document.querySelector(".topbar");
@@ -184,11 +179,3 @@ const barObserver = new ResizeObserver(() => {
 });
 barObserver.observe($topbar);
 barObserver.observe($deliveryNotice);
-let resizeTimer = null;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    measureRows();
-    layoutCards();
-  }, 100);
-});

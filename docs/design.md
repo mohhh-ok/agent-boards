@@ -475,7 +475,7 @@ CSS（`<style>` の中を同じく上から切る。行頭の 2 文字の字下�
 
 **読み込み方**: `reportboard.html` には `<head>` に 5 本の `<link rel="stylesheet" href="reportboard/….css">`、body の終わりに今の 4 本の `<script src>` に続けて 10 本の `<script src="reportboard/….js">` を上の表の順で置く。HTML に残るのは body の部品（今の 554〜603 行）だけで、約 70 行になる。
 
-**共有の状態の受け渡し**: 書き換えない。ページの JavaScript は今どれも `type="module"` でない普通の script で、普通の script のトップレベルの `const`・`let`・`function` は同じページの全部の script で共有される（ECMAScript のグローバルの宣言の環境）。`comments`・`changed`・`$report`・`T` などは今の名前のまま、後の script から見える。`window.` に出し直す・名前空間にまとめる、はしない（中身の書き換えになる）。後の script の名前をトップレベルで今すぐ使う所は無い（上から順に切るので、今と同じ順に動く）。足す書き換えは 1 つだけで、各ファイルの頭に今の 1 行目と同じ `"use strict";` を置く（directive は script ごとに効くため。全体が strict なのは今と同じ）。
+**共有の状態の受け渡し**: 書き換えない。ページの JavaScript は今どれも `type="module"` でない普通の script で、普通の script のトップレベルの `const`・`let`・`function` は同じページの全部の script で共有される（ECMAScript のグローバルの宣言の環境）。`comments`・`changed`・`$report`・`T` などは今の名前のまま、後の script から見える。`window.` に出し直す・名前空間にまとめる、はしない（中身の書き換えになる）。後の script の名前をトップレベルで今すぐ使う所は無い（上から順に切るので、今と同じ順に動く）。ただし、トップレベルで登録してブラウザが使う人の操作なしに呼ぶ物（ResizeObserver・`resize` など）は、窓が 2 本の script の間で描画すると、後の script を読む前に呼ばれうる。`report.js` に切った body の ResizeObserver と `resize` が後の `commentPlacing.js` の `layoutCards` を呼んでいたので、`commentPlacing.js` へ移した（push 前のレビューで見つけた）。決まりと検査は `docs/reportboard-development.md` の `reportboard/` の項。足す書き換えは 1 つだけで、各ファイルの頭に今の 1 行目と同じ `"use strict";` を置く（directive は script ごとに効くため。全体が strict なのは今と同じ）。
 
 module script（`import`/`export`）にしない理由: `file://` のページからの module の読み込みは WebKit で origin が null になり拒まれる例があり、`import`/`export` を書き足すのは中身の書き換えになる。
 
