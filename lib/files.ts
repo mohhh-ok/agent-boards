@@ -32,9 +32,14 @@ export function isErrorCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
 
-// The comments on a file live apart from it, under the command's home (~/.textboard, ~/.reportboard)
+// What is kept about a file (its comments, its change marks) lives apart from it, under the command's home
+// (~/.textboard, ~/.reportboard): <home>/<folder>/<sha256 of the file's path>.json
+export function recordPath(home: string, folder: string, path: string): string {
+  return join(home, folder, createHash("sha256").update(path).digest("hex") + ".json");
+}
+
 export function commentsPath(home: string, path: string): string {
-  return join(home, "comments", createHash("sha256").update(path).digest("hex") + ".json");
+  return recordPath(home, "comments", path);
 }
 
 // Written to a temporary file and renamed over, so a reader never sees half a file and a symlink placed there is

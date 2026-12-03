@@ -5,8 +5,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
-import { stampOf, writeFileAtomic } from "./files.ts";
+import { recordPath, stampOf, writeFileAtomic } from "./files.ts";
 import { withLock } from "./lock.ts";
 import { walkHtml } from "./reportText.ts";
 
@@ -39,7 +38,7 @@ export class UnreadableMarks extends Error {
 }
 
 export function marksPath(home: string, reportPath: string): string {
-  return join(home, "marks", createHash("sha256").update(reportPath).digest("hex") + ".json");
+  return recordPath(home, "marks", reportPath);
 }
 
 export function marksVersion(home: string, reportPath: string): string {
