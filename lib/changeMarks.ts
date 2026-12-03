@@ -185,22 +185,26 @@ function sameBlocks(a: string[], b: string[]): boolean {
   return true;
 }
 
-// The version of each block. A text that is in the latest version keeps the version it had there, the k-th block with
-// a text taking what the k-th had, so of two blocks with the same text the one the user read stays read. Else 0 when
-// the text is left in the seen version (changed back), else n
-function versionsOf(hashes: string[], data: MarksFile, n: number): number[] {
+// The blocks of the last recorded version (latest, else seen) and the version each had there
+function lastRecorded(data: MarksFile): { blocks: string[]; version: number[] } {
+  if (data.latest !== null) return { blocks: data.latest.blocks, version: data.latest.version };
+  return { blocks: data.seen, version: data.seen.map(() => 0) };
+}
+
+// The version of each block, and match[j]: the block of the last recorded version block j stands for, or -1 when it is
+// new (correspond). A block standing for one with its text keeps that one's version, so of two blocks with the same text
+// the one the user read stays read and a copy put in is the one marked. Else 0 when the text is left in the seen version
+// (changed back), else n
+function versionsOf(hashes: string[], data: MarksFile, n: number): { version: number[]; match: number[] } {
+  const old = lastRecorded(data);
+  const match = correspond(old.blocks, hashes);
   const seenLeft = counts(data.seen);
-  const latestLeft = new Map<string, number[]>();
-  if (data.latest !== null) {
-    data.latest.blocks.forEach((h, i) => {
-      const v = data.latest!.version[i];
-      latestLeft.set(h, [...(latestLeft.get(h) ?? []), v]);
-      if (v === 0) seenLeft.set(h, (seenLeft.get(h) ?? 0) - 1);
-    });
-  }
-  return hashes.map((h) => {
-    const carried = latestLeft.get(h)?.shift();
-    if (carried !== undefined) return carried;
+  old.blocks.forEach((h, i) => {
+    if (old.version[i] === 0) seenLeft.set(h, (seenLeft.get(h) ?? 0) - 1);
+  });
+  const version = hashes.map((h, j) => {
+    const i = match[j];
+    if (i !== -1 && old.blocks[i] === h) return old.version[i];
     const seen = seenLeft.get(h) ?? 0;
     if (seen > 0) {
       seenLeft.set(h, seen - 1);
@@ -208,6 +212,7 @@ function versionsOf(hashes: string[], data: MarksFile, n: number): number[] {
     }
     return n;
   });
+  return { version, match };
 }
 
 const ALIGN_MAX_CELLS = 4_000_000;
@@ -244,30 +249,21 @@ function align(old: string[], now: string[]): number[] {
   return match;
 }
 
-// The earlier text of each marked block: what the block it came from had in the seen version. A block that is the
-// same as one of the last recorded version takes that one's; a block moved takes the one with its text; a block
-// rewritten takes the one it stands in place of, in order between the blocks that stayed; any other is new (null).
-// dropRead: a block read since has its earlier text in texts, not in the before kept for taking the read back
-function beforesOf(hashes: string[], version: number[], data: MarksFile, dropRead: boolean): Before {
-  const oldBlocks = data.latest?.blocks ?? data.seen;
-  const oldVersion = data.latest?.version ?? oldBlocks.map(() => 0);
-  const oldBefore = data.latest?.before ?? {};
-  const oldTexts = data.texts?.length === oldBlocks.length ? data.texts : null;
-  const beforeOf = (i: number): string | null | undefined => {
-    if (Object.hasOwn(oldBefore, String(i)) && (oldVersion[i] > 0 || !dropRead)) return oldBefore[String(i)];
-    return oldVersion[i] === 0 ? oldTexts?.[i] : undefined;
-  };
-  const match = align(oldBlocks, hashes);
+// match[j]: the block of old that block j of now stands for, or -1 when it is new. A block that is the same as one of
+// old stands for it (align); a block moved stands for one with its text; a block rewritten stands for the one it is in
+// place of, in order between the blocks that stayed
+function correspond(old: string[], now: string[]): number[] {
+  const match = align(old, now);
   const used = new Set(match.filter((i) => i !== -1));
   const anchors = new Set<number>();
   match.forEach((i, j) => {
     if (i !== -1) anchors.add(j);
   });
   const moved = new Map<string, number[]>();
-  oldBlocks.forEach((h, i) => {
+  old.forEach((h, i) => {
     if (!used.has(i)) moved.set(h, [...(moved.get(h) ?? []), i]);
   });
-  hashes.forEach((h, j) => {
+  now.forEach((h, j) => {
     if (match[j] !== -1) return;
     const i = moved.get(h)?.shift();
     if (i === undefined) return;
@@ -284,13 +280,27 @@ function beforesOf(hashes: string[], version: number[], data: MarksFile, dropRea
     });
     gap = [];
   };
-  hashes.forEach((_, j) => {
+  now.forEach((_, j) => {
     if (anchors.has(j)) {
       pairGap(match[j]);
       lastOld = match[j];
     } else if (match[j] === -1) gap.push(j);
   });
-  pairGap(oldBlocks.length);
+  pairGap(old.length);
+  return match;
+}
+
+// The earlier text of each marked block: what the block it stands for (match, from versionsOf) had in the seen
+// version, null when it is new. dropRead: a block read since has its earlier text in texts, not in the before kept for
+// taking the read back
+function beforesOf(version: number[], match: number[], data: MarksFile, dropRead: boolean): Before {
+  const old = lastRecorded(data);
+  const oldBefore = data.latest?.before ?? {};
+  const oldTexts = data.texts?.length === old.blocks.length ? data.texts : null;
+  const beforeOf = (i: number): string | null | undefined => {
+    if (Object.hasOwn(oldBefore, String(i)) && (old.version[i] > 0 || !dropRead)) return oldBefore[String(i)];
+    return old.version[i] === 0 ? oldTexts?.[i] : undefined;
+  };
   const before: Before = {};
   version.forEach((v, j) => {
     if (v === 0) return;
@@ -332,17 +342,17 @@ export function recordMarks(params: { home: string; reportPath: string; blocks: 
     const base = data.latest?.blocks ?? data.seen;
     if (sameBlocks(base, blocks.hashes)) {
       if (data.latest === null) return view(blocks, blocks.hashes.map(() => 0), data.versions);
-      const version = versionsOf(blocks.hashes, data, 0);
-      return view(blocks, version, data.versions, beforesOf(blocks.hashes, version, data, false));
+      const { version, match } = versionsOf(blocks.hashes, data, 0);
+      return view(blocks, version, data.versions, beforesOf(version, match, data, false));
     }
     // Shown until the next poll brings the newer file: its new text goes under the latest version, nothing is written
     if (data.latest !== null && mtimeMs < data.latest.mtimeMs) {
-      const version = versionsOf(blocks.hashes, data, data.versions.length);
-      return view(blocks, version, data.versions, beforesOf(blocks.hashes, version, data, true));
+      const { version, match } = versionsOf(blocks.hashes, data, data.versions.length);
+      return view(blocks, version, data.versions, beforesOf(version, match, data, true));
     }
     const n = data.versions.length + 1;
-    const version = versionsOf(blocks.hashes, data, n);
-    const before = beforesOf(blocks.hashes, version, data, true);
+    const { version, match } = versionsOf(blocks.hashes, data, n);
+    const before = beforesOf(version, match, data, true);
     const versions = [...data.versions, { n, at: new Date(mtimeMs).toISOString() }];
     writeMarks(path, { ...data, file: reportPath, texts: blocks.texts, latest: { mtimeMs, blocks: blocks.hashes, version, before }, versions });
     return view(blocks, version, versions, before);
@@ -371,9 +381,9 @@ export function readMark(params: { home: string; reportPath: string; blocks: Cha
   return withLock(path, () => {
     const data = readMarks(path);
     if (data === null || data.latest === null || !sameBlocks(data.latest.blocks, blocks.hashes)) throw new MarksMoved();
-    const version = versionsOf(blocks.hashes, data, 0);
+    const { version, match } = versionsOf(blocks.hashes, data, 0);
     // Kept for the read blocks too, so "Undo" brings their earlier text back with the mark
-    const before = beforesOf(blocks.hashes, version, data, false);
+    const before = beforesOf(version, match, data, false);
     const seen = [...data.seen];
     const read = (i: number) => {
       if (version[i] === 0) return;
@@ -409,7 +419,7 @@ export function unreadMark(params: { home: string; reportPath: string; blocks: C
   return withLock(path, () => {
     const data = readMarks(path);
     if (data === null || data.latest === null || !sameBlocks(data.latest.blocks, blocks.hashes)) throw new MarksMoved();
-    const version = versionsOf(blocks.hashes, data, 0);
+    const { version, match } = versionsOf(blocks.hashes, data, 0);
     const seen = [...data.seen];
     for (const { i, v, h } of undo) {
       const at = seen.lastIndexOf(h);
@@ -419,7 +429,7 @@ export function unreadMark(params: { home: string; reportPath: string; blocks: C
       seen.splice(at, 1);
       version[i] = v;
     }
-    const before = beforesOf(blocks.hashes, version, data, false);
+    const before = beforesOf(version, match, data, false);
     writeMarks(path, { ...data, file: reportPath, seen, texts: blocks.texts, latest: { ...data.latest, blocks: blocks.hashes, version, before } });
     return view(blocks, version, data.versions, before);
   });

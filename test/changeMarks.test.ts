@@ -202,6 +202,40 @@ describe("Read on one mark", () => {
     expect(v2.view.list.map((m) => [m.b, m.v])).toEqual([[v1.view.list[0].b, 1], [v2.blocks.hashes.length - 1, 2]]);
   });
 
+  test("a copy of a paragraph put in is the one marked, as new; the paragraph it copies keeps its mark state", () => {
+    // [before, after, the block of after that is the copy put in]
+    const cases: [string[], string[], number][] = [
+      [["B", "X"], ["X", "B", "X"], 0],
+      [["X", "B"], ["X", "X", "B"], 1],
+      [["A", "X", "B"], ["A", "X", "X", "B"], 2],
+      [["A", "X", "B", "X", "C"], ["A", "X", "X", "B", "X", "C"], 2],
+      [["P", "Q", "X"], ["X", "P", "Q", "X"], 0],
+      [["A", "B", "C", "D"], ["A", "B", "C", "D", "D"], 4],
+      [["A", "B", "C", "A"], ["A", "B", "C", "A", "A"], 4],
+      [["T", "x", "y", "T", "z"], ["T", "x", "y", "T", "T", "z"], 4],
+      [["T", "x", "y", "T", "z"], ["T", "x", "T", "y", "T", "z"], 2],
+      [["h", "r1", "r2", "h", "r3"], ["h", "r1", "r2", "h", "r3", "r3"], 5],
+    ];
+    for (const [before, after, copy] of cases) {
+      const ctx = setup();
+      show(ctx, before.join("\n\n") + "\n");
+      const shown = show(ctx, after.join("\n\n") + "\n");
+      expect({ before, after, list: shown.view.list }).toEqual({ before, after, list: [{ b: copy, v: 1, before: null }] });
+    }
+  });
+
+  test("a copy put in next to a marked paragraph with the same text: the marked one keeps its mark and earlier text", () => {
+    const ctx = setup();
+    show(ctx, "A\n\nX\n\nB\n");
+    const v1 = show(ctx, "A\n\nX2\n\nB\n");
+    expect(v1.view.list).toEqual([{ b: 1, v: 1, before: "X", now: "X2" }]);
+    const v2 = show(ctx, "X2\n\nA\n\nX2\n\nB\n");
+    expect(v2.view.list).toEqual([
+      { b: 0, v: 2, before: null },
+      { b: 2, v: 1, before: "X", now: "X2" },
+    ]);
+  });
+
   test("a rendering older than the latest version is refused", () => {
     const ctx = setup();
     show(ctx, A4);
