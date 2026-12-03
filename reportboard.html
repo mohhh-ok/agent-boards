@@ -397,7 +397,18 @@
     border: 1px solid var(--line); border-radius: 6px; background: var(--warn-bg);
     scroll-margin-top: calc(var(--bar-h, 45px) + 11px);
   }
-  .lost-comments h2 { margin: 0 0 4px; padding: 0; border: 0; font-size: 15px; color: var(--warn); }
+  .lost-comments .lost-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0 0 4px; }
+  .lost-comments h2 { margin: 0; padding: 0; border: 0; font-size: 15px; color: var(--warn); }
+  .lost-comments .lost-head .text-button { font-size: 13px; color: var(--sub); }
+  .lost-comments .lost-head .text-button:hover { color: var(--warn); }
+  .lost-comments .lost-confirm {
+    display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
+    margin: 6px 0 10px; padding: 8px 10px; border: 1px solid var(--warn); border-radius: 6px; background: var(--page);
+  }
+  .lost-comments .lost-confirm p { margin: 0; font-size: 13px; max-width: none; flex: 1 1 260px; }
+  .lost-comments .lost-confirm .actions { display: flex; gap: 8px; }
+  .lost-comments .lost-confirm .danger-button { color: #fff; background: var(--warn); border-color: var(--warn); }
+  @media (prefers-color-scheme: dark) { .lost-comments .lost-confirm .danger-button { color: #10131a; } }
   .lost-comments .lost-hint { font-size: 13px; color: var(--sub); margin: 0 0 10px; max-width: none; }
   .lost-comments .lost-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
   .lost-comments .comment-card { position: static; }
@@ -511,6 +522,8 @@ const STRINGS = {
     lostTitle: (n) => `場所を失ったコメント（${n}）`,
     lostHint: "レポートが書き換わって、コメントを付けた文が見つからなくなりました。本文の文を選んで付け直すか、消してください",
     lostJump: (n) => `場所を失ったコメント ${n} 件 — 見る`,
+    deleteAllLost: "まとめて消す",
+    confirmDeleteLost: (n) => `場所を失ったコメント ${n} 件を消します。元に戻せません`,
     saveFailed: (e) => `保存できませんでした: ${e}`,
     selectionGone: "選んだ文がレポートから無くなりました。もう一度選んでください",
     commentsUnreadable: (path) => `コメントのファイルを読めません。上書きしないので、中身を確かめてください: ${path}`,
@@ -577,6 +590,8 @@ const STRINGS = {
     lostTitle: (n) => `Comments that lost their place (${n})`,
     lostHint: "The report changed and the text these comments were on is gone. Select text in the report to attach one again, or delete it",
     lostJump: (n) => `${n} comment${n === 1 ? "" : "s"} lost their place — show`,
+    deleteAllLost: "Delete all",
+    confirmDeleteLost: (n) => (n === 1 ? "Delete the comment that lost its place? This cannot be undone." : `Delete the ${n} comments that lost their place? This cannot be undone.`),
     saveFailed: (e) => `Could not save: ${e}`,
     selectionGone: "The selected text is no longer in the report. Select it again",
     commentsUnreadable: (path) => `The comments file cannot be read. It is left as it is; check its contents: ${path}`,
@@ -946,6 +961,8 @@ let activeId = null;
 // re-renders, so nothing typed is lost when the report or the comments change
 let draft = null;
 let editing = null;
+// The lost comments the user is being asked to delete ({ ids, error }), as they were when asked
+let lostConfirm = null;
 const $cards = document.getElementById("comment-cards");
 const $comments = document.getElementById("comments");
 const $commentsTitle = document.getElementById("comments-title");
@@ -981,6 +998,7 @@ function renderCards() {
   $columnLost.textContent = lost.length === 0 ? "" : T.lostInColumn(lost.length);
   const focused = document.activeElement;
   const refocus = focused?.closest?.(".comment-card")?.dataset.key ?? null;
+  const refocusLost = focused?.closest?.("#lost-comments") ? (focused.dataset.focus ?? null) : null;
   const caret = focused?.tagName === "TEXTAREA" ? [focused.selectionStart, focused.selectionEnd] : null;
 
   const cards = placed.map((c) => buildCard(c));
@@ -988,20 +1006,38 @@ function renderCards() {
   $cards.replaceChildren(...cards);
 
   document.getElementById("lost-comments")?.remove();
+  if (lost.length === 0) lostConfirm = null;
   if (lost.length > 0) {
     const box = document.createElement("section");
     box.className = "lost-comments";
     box.id = "lost-comments";
     box.dataset.ui = "";
+    const head = document.createElement("div");
+    head.className = "lost-head";
     const h = document.createElement("h2");
     h.textContent = T.lostTitle(lost.length);
+    const deleteAll = document.createElement("button");
+    deleteAll.type = "button";
+    deleteAll.className = "text-button";
+    deleteAll.id = "lost-delete-all";
+    deleteAll.dataset.focus = "delete-all";
+    deleteAll.textContent = T.deleteAllLost;
+    deleteAll.setAttribute("aria-expanded", String(lostConfirm !== null));
+    deleteAll.addEventListener("click", () => {
+      lostConfirm = lostConfirm === null ? { ids: comments.filter((c) => c.lost).map((c) => c.id), error: "" } : null;
+      renderCards();
+      document.querySelector(`#lost-comments [data-focus="${lostConfirm === null ? "delete-all" : "cancel"}"]`)?.focus();
+    });
+    head.append(h, deleteAll);
     const hint = document.createElement("p");
     hint.className = "lost-hint";
     hint.textContent = T.lostHint;
     const list = document.createElement("div");
     list.className = "lost-list";
     list.append(...lost.map((c) => buildCard(c)));
-    box.append(h, hint, list);
+    box.append(head);
+    if (lostConfirm !== null) box.append(buildLostConfirm());
+    box.append(hint, list);
     // Under the title, so it is seen first however long the report is
     const title = $report.querySelector("h1.report-title");
     if (title) title.after(box);
@@ -1010,6 +1046,7 @@ function renderCards() {
   $lostJump.hidden = lost.length === 0;
   if (lost.length > 0) $lostJump.textContent = T.lostJump(lost.length);
 
+  if (refocusLost !== null) document.querySelector(`#lost-comments [data-focus="${refocusLost}"]`)?.focus();
   if (refocus !== null) {
     const box = document.querySelector(`.comment-card[data-key="${CSS.escape(refocus)}"] textarea`);
     if (box) {
@@ -1215,6 +1252,61 @@ async function removeComment(c, card) {
     setComments(result);
   } catch (error) {
     card.querySelector(":scope > .form-error").textContent = T.saveFailed(error?.message ?? error);
+  }
+}
+
+function buildLostConfirm() {
+  const box = document.createElement("div");
+  box.className = "lost-confirm";
+  box.setAttribute("role", "alertdialog");
+  const text = document.createElement("p");
+  text.id = "lost-confirm-text";
+  text.textContent = T.confirmDeleteLost(lostConfirm.ids.length);
+  box.setAttribute("aria-labelledby", text.id);
+  const actions = document.createElement("span");
+  actions.className = "actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "plain-button";
+  cancel.dataset.focus = "cancel";
+  cancel.textContent = T.cancel;
+  cancel.addEventListener("click", closeLostConfirm);
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.className = "plain-button danger-button";
+  ok.dataset.focus = "delete";
+  ok.textContent = T.delete;
+  ok.addEventListener("click", deleteLost);
+  actions.append(cancel, ok);
+  const error = document.createElement("p");
+  error.className = "form-error";
+  error.setAttribute("role", "alert");
+  error.textContent = lostConfirm.error;
+  box.append(text, actions, error);
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    closeLostConfirm();
+  });
+  return box;
+}
+
+function closeLostConfirm() {
+  lostConfirm = null;
+  renderCards();
+  document.getElementById("lost-delete-all")?.focus();
+}
+
+async function deleteLost() {
+  if (lostConfirm === null) return;
+  const asked = lostConfirm;
+  try {
+    const result = await commentOp({ op: "deleteLost", ids: asked.ids });
+    if (lostConfirm === asked) lostConfirm = null;
+    setComments(result);
+  } catch (error) {
+    asked.error = T.saveFailed(error?.message ?? error);
+    renderCards();
   }
 }
 
