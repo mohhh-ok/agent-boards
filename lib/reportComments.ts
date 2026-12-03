@@ -30,7 +30,7 @@ export type PlacedComment = {
   sentAt: string | null;
 };
 
-const numbersAsHash = (text: string) => text.replace(/\d+(?:[.,]\d+)*/g, "#").replace(/\s+/g, " ").trim();
+const numbersAsHash = (text: string) => text.replace(/[0-9０-９]+(?:[.,．][0-9０-９]+)*/g, "#").replace(/\s+/g, " ").trim();
 
 function headingKey(index: ReportIndex, offset: number): CommentPlace["heading"] {
   let at = -1;

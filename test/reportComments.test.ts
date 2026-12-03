@@ -66,6 +66,17 @@ describe("placing comments after the report is rewritten", () => {
     expect(c.originalQuote).toBe("51 days");
   });
 
+  test("the full-width number in a heading changed: it stays on the heading", () => {
+    const wide = REPORT.replace("— 51 days", "— ５１ 人日");
+    comment(wide, "５１ 人日", "Too much");
+    // The text around it changes too, so only the heading's place can find it
+    const next = wide.replace("— ５１ 人日", "— ４９ 人日").replace("takes about two months", "takes ten weeks").replace("4.5 days", "3 days");
+    const [c] = placed(next);
+    expect(c.lost).toBe(false);
+    expect(c.text).toContain("４９ 人日");
+    expect(c.originalQuote).toBe("５１ 人日");
+  });
+
   test("a table cell and the total changed: it stays on the same row and column", () => {
     comment(REPORT, "4.5", "Why so long?", 1);
     const [c] = placed(REPORT.replace("| Screens | 4.5 |", "| Screens | 3.5 |").replace("| Total | 6.5 |", "| Total | 5.5 |"));
