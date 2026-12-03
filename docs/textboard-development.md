@@ -11,8 +11,8 @@ Notes for changing the window itself. For usage, see [textboard.md](textboard.md
 - `lib/commentCards.js`: how the comment cards beside the text are stacked and how the input of a new comment saves and cancels. Shared by textboard and reportboard (`<script>`) and the tests (`require`)
 - `lib/outbox.ts`: instructions from the window to the agent: writing them to the outbox, taking them in `wait` / `watch`, and the marker of a running `wait` / `watch`. Shared with reportboard
 - `lib/cli.ts`: how wrong arguments, a bad `--target` name, an unusable state directory and a file that cannot be opened as text are reported, with each command's own wording. Shared with moodboard and reportboard
-- `lib/files.ts`: writing a file through a temporary file and a rename (`writeFileAtomic`), a file's `{ mtimeMs, size }` (`stampOf`), where a file's comments live (`commentsPath`). Shared with reportboard
-- `lib/lock.ts`: the lock between processes that `lib/windows.ts` takes per window name. Also used for reportboard's comments
+- `lib/files.ts`: writing a file through a temporary file and a rename (`writeFileAtomic`), a file's `{ mtimeMs, size }` (`stampOf`), where a file's comments live (`commentsPath`, through `recordPath`). Shared with reportboard
+- `lib/lock.ts`: the lock between processes that `lib/windows.ts` takes per window name. Also used, through `withLock`, for reportboard's comments and change marks
 - `editMenu.ts`: builds the macOS Edit menu through `bun:ffi` (reportboard uses it too)
 - `test/`: `bun test`
 
