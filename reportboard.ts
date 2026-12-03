@@ -32,7 +32,8 @@ import { renderReport } from "./lib/report.ts";
 import type { ReportIndex } from "./lib/reportText.ts";
 import { installEditMenu } from "./editMenu.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
-import { commentsPath, readComments, UnreadableComments } from "./lib/comments.ts";
+import { readComments, UnreadableComments } from "./lib/comments.ts";
+import { commentsPath } from "./lib/files.ts";
 import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, SelectionGone, type Selection } from "./lib/reportComments.ts";
 
 const scriptPath = fileURLToPath(import.meta.url);

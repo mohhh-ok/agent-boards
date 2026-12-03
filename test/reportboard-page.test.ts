@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type HTMLTextAreaElement, Window } from "happy-dom";
 import { createReportWindow } from "../reportboard.ts";
-import { commentsPath } from "../lib/comments.ts";
+import { commentsPath } from "../lib/files.ts";
 
 // The page script of reportboard.html, run in happy-dom. The bound functions call the window process's own code
 // (createReportWindow) on a real file, with the comments kept in a temporary directory. happy-dom has no layout, so no

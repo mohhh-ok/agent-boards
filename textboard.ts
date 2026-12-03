@@ -23,15 +23,16 @@
 // The page calls __textboardPoll periodically to receive replace requests, outside changes to the file and whether a wait is running.
 import { Webview, SizeHint } from "webview-bun";
 import { spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { installEditMenu } from "./editMenu.ts";
 import { applyLang, createI18n, type Lang } from "./lib/lang.ts";
 import { createWindowHost, isValidTargetName } from "./lib/windows.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
+import { commentsPath, writeFileAtomic } from "./lib/files.ts";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const htmlPath = resolve(dirname(scriptPath), "textboard.html");
@@ -43,7 +44,7 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 // Where comments are stored. Kept here rather than next to the document, so no extra files appear in the user's repository.
 // The file name is the sha256 of the document's absolute path (the JSON also holds the path). Moving or renaming the
 // document detaches its comments. TEXTBOARD_HOME changes the location (for verification)
-const COMMENTS_DIR = join(process.env.TEXTBOARD_HOME || join(homedir(), ".textboard"), "comments");
+const HOME = process.env.TEXTBOARD_HOME || join(homedir(), ".textboard");
 
 type WindowConfig = { target: string; url: string; requestId: string; lang: Lang };
 type Ack = { pid: number; refused?: "unsaved" };
@@ -229,7 +230,7 @@ function runWindow(config: WindowConfig) {
     currentPath = board.path;
     lastStamp = stampOf(board.path);
     const text = readFileSync(board.path, "utf8");
-    const sidecar = commentsPath(board.path);
+    const sidecar = commentsPath(HOME, board.path);
     let comments: unknown = null;
     if (existsSync(sidecar)) {
       try {
@@ -260,19 +261,15 @@ function runWindow(config: WindowConfig) {
     }
   });
 
-  // Save the comments (COMMENTS_DIR/<sha256>.json). With zero comments, delete the file (leave nothing behind)
+  // With zero comments, delete the file (leave nothing behind)
   webview.bind("__textboardSaveComments", (json: string | null) => {
     if (currentPath === null) return { ok: false, error: "no file" };
     try {
-      const sidecar = commentsPath(currentPath);
+      const sidecar = commentsPath(HOME, currentPath);
       if (json === null) rmSync(sidecar, { force: true });
       else {
-        mkdirSync(COMMENTS_DIR, { recursive: true, mode: 0o700 });
-        json = JSON.stringify({ file: currentPath, ...JSON.parse(json) }, null, 2) + "\n";
-        // Write a temporary file and rename it over, so a symlink placed there is replaced rather than followed
-        const tmp = `${sidecar}.${process.pid}.tmp`;
-        writeFileSync(tmp, json, { flag: "wx", mode: 0o600 });
-        renameSync(tmp, sidecar);
+        mkdirSync(dirname(sidecar), { recursive: true, mode: 0o700 });
+        writeFileAtomic(sidecar, JSON.stringify({ file: currentPath, ...JSON.parse(json) }, null, 2) + "\n");
       }
       return { ok: true };
     } catch (error) {
@@ -328,10 +325,6 @@ function usageError(message: string): never {
 function fatal(message: string): never {
   console.error(message);
   process.exit(1);
-}
-
-export function commentsPath(path: string) {
-  return join(COMMENTS_DIR, createHash("sha256").update(path).digest("hex") + ".json");
 }
 
 

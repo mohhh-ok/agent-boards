@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commentsPath, readComments } from "../lib/comments.ts";
+import { readComments } from "../lib/comments.ts";
+import { commentsPath } from "../lib/files.ts";
 import { renderReport } from "../lib/report.ts";
 import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment } from "../lib/reportComments.ts";
 

@@ -2,9 +2,10 @@
 // The window never writes the Markdown. Every window showing the same report reads and writes the same file, and every
 // change is made under a per-file lock, so two windows (and `wait` noting that the AI took a send) never undo each other
 // (docs/design.md "保存（lib/comments.ts）").
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { commentsPath, writeFileAtomic } from "./files.ts";
 import type { LedgerPart } from "./reportText.ts";
 
 // Where a comment was made, for placing it again when its text is gone (lib/reportComments.ts). Texts have their
@@ -49,14 +50,6 @@ const LOCK_WAIT_MS = 15_000;
 // A lock left by a killed process is taken over after this long (a change takes milliseconds)
 const LOCK_STALE_MS = 10_000;
 
-export function commentsDir(home: string): string {
-  return join(home, "comments");
-}
-
-export function commentsPath(home: string, reportPath: string): string {
-  return join(commentsDir(home), createHash("sha256").update(reportPath).digest("hex") + ".json");
-}
-
 // Throws UnreadableComments when the file is there but is not a comments file; nothing is then written over it
 export function readComments(home: string, reportPath: string): CommentFile {
   const path = commentsPath(home, reportPath);
@@ -80,7 +73,7 @@ export function changeComments<T>(home: string, reportPath: string, change: (dat
     const data = readComments(home, reportPath);
     const result = change(data);
     if (data.comments.length === 0 && Object.keys(data.sends).length === 0) rmSync(path, { force: true });
-    else writeComments(path, { ...data, file: reportPath });
+    else writeFileAtomic(path, JSON.stringify({ ...data, file: reportPath }, null, 2) + "\n");
     return result;
   });
 }
@@ -117,11 +110,4 @@ function withLock<T>(path: string, change: () => T): T {
 
 function isErrorCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
-}
-
-// Written to a temporary file and renamed over, so a symlink placed there is replaced rather than followed
-function writeComments(path: string, data: CommentFile): void {
-  const tmp = `${path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  renameSync(tmp, path);
 }
