@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Window } from "happy-dom";
 import { pageOwnCode } from "../scripts/inline-scripts.ts";
 // commentCards.js is CommonJS shared with the windows (<script>)
@@ -75,9 +73,9 @@ describe("wireCommentInput", () => {
 describe("the windows use the shared cards", () => {
   for (const page of ["reportboard.html", "textboard.html"]) {
     test(`${page} loads commentCards.js after enterKey.js and stacks no cards of its own`, () => {
-      const html = readFileSync(resolve(import.meta.dir, "..", page), "utf8");
+      const { html, code } = pageOwnCode(page);
       expect(html).toContain('<script src="enterKey.js"></script>\n<script src="lib/commentCards.js"></script>');
-      expect(pageOwnCode(page)).not.toMatch(/offsetHeight \+ 8/);
+      expect(code).not.toMatch(/offsetHeight \+ 8/);
     });
   }
 });

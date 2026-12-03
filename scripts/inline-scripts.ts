@@ -2,31 +2,48 @@
 // (relative to the repository) written into it, for a page served over http or written into happy-dom, where the
 // window's relative paths do not load
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 
 const read = (path: string) => readFileSync(resolve(ROOT, path), "utf8");
 
-// joinScriptsIn: a directory whose scripts, where they follow one another, become one <script>. happy-dom runs each
+// The files only the page uses are in the directory named after it (reportboard.html: reportboard/)
+const ownDir = (page: string) => `${page.replace(/\.html$/, "")}/`;
+
+const SCRIPT = /<script src="([^"]+)"><\/script>(\n?)/g;
+
+// joinOwnScripts: the page's own scripts, where they follow one another, become one <script>. happy-dom runs each
 // script inside a function of its own, so the top-level names of one would not be seen by the next as in a browser
-export function pageWithScripts(page: string, { joinScriptsIn }: { joinScriptsIn?: string } = {}): string {
-  let html = read(page).replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, href: string) => `<style>\n${read(href)}</style>`);
-  if (joinScriptsIn !== undefined) {
-    const prefix = joinScriptsIn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const run = new RegExp(`(?:<script src="${prefix}[^"]+"></script>\\n?)+`, "g");
-    html = html.replace(run, (tags) => {
-      const sources = [...tags.matchAll(/<script src="([^"]+)"><\/script>/g)].map(([, src]) => read(src));
-      return `<script>${sources.join("")}</script>\n`;
-    });
+export function pageWithScripts(page: string, { joinOwnScripts = false }: { joinOwnScripts?: boolean } = {}): string {
+  const own = ownDir(page);
+  const html = read(page).replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, href: string) => `<style>\n${read(href)}</style>`);
+  let out = "";
+  let at = 0;
+  let joined: string[] = [];
+  const endJoined = () => {
+    if (joined.length > 0) out += `<script>${joined.join("")}</script>\n`;
+    joined = [];
+  };
+  for (const { 0: tag, 1: src, 2: newline, index } of html.matchAll(SCRIPT)) {
+    if (index !== at) endJoined();
+    out += html.slice(at, index);
+    at = index + tag.length;
+    if (joinOwnScripts && src.startsWith(own)) joined.push(read(src));
+    else {
+      endJoined();
+      out += `<script>${read(src)}</script>${newline}`;
+    }
   }
-  return html.replace(/<script src="([^"]+)"><\/script>/g, (_, src: string) => `<script>${read(src)}</script>`);
+  endJoined();
+  return out + html.slice(at);
 }
 
-// The page's own code, for checks that it leaves a shared handling to the shared files: the HTML and the files in the
-// directory named after the page (reportboard.html: reportboard/)
-export function pageOwnCode(page: string): string {
-  const dir = resolve(ROOT, page.replace(/\.html$/, ""));
-  const files = existsSync(dir) ? readdirSync(dir).sort().map((name) => readFileSync(join(dir, name), "utf8")) : [];
-  return [read(page), ...files].join("\n");
+// The page's own code, for checks that it leaves a shared handling to the shared files: the HTML (html) and the HTML
+// with the files of the page's directory (code)
+export function pageOwnCode(page: string): { html: string; code: string } {
+  const html = read(page);
+  const dir = ownDir(page);
+  const files = existsSync(resolve(ROOT, dir)) ? readdirSync(resolve(ROOT, dir)).sort().map((name) => read(dir + name)) : [];
+  return { html, code: [html, ...files].join("\n") };
 }

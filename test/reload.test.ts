@@ -84,7 +84,7 @@ describe("the window sends a new version until the page shows it", () => {
 
 // The page, with the window's poll stubbed the same way: it answers with the version on "disk" until the page sends
 // that version back. The first answer is broken, as when rendering fails in the page
-const PAGE = pageWithScripts("reportboard.html", { joinScriptsIn: "reportboard/" });
+const PAGE = pageWithScripts("reportboard.html", { joinOwnScripts: true });
 const windows: Window[] = [];
 afterEach(async () => {
   for (const window of windows.splice(0)) await window.happyDOM.close();

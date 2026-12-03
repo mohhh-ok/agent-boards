@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Window } from "happy-dom";
 import { pageOwnCode } from "../scripts/inline-scripts.ts";
 // enterKey.js is CommonJS shared with the windows (<script>)
@@ -101,9 +99,9 @@ describe("onPlainEnter on a textarea", () => {
 describe("the windows use the shared handling", () => {
   for (const page of ["reportboard.html", "textboard.html"]) {
     test(`${page} loads enterKey.js and has no Enter handling of its own`, () => {
-      const html = readFileSync(resolve(import.meta.dir, "..", page), "utf8");
+      const { html, code } = pageOwnCode(page);
       expect(html).toContain('<script src="enterKey.js"></script>');
-      expect(pageOwnCode(page)).not.toMatch(/isComposing|keyCode === 229|compositionend/);
+      expect(code).not.toMatch(/isComposing|keyCode === 229|compositionend/);
     });
   }
 });

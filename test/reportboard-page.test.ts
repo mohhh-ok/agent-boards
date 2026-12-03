@@ -10,7 +10,7 @@ import { pageWithScripts } from "../scripts/inline-scripts.ts";
 // The page script of reportboard.html, run in happy-dom. The bound functions call the window process's own code
 // (createReportWindow) on a real file, with the comments kept in a temporary directory. happy-dom has no layout, so no
 // row counts as clipped and cards are not placed by height
-const PAGE = pageWithScripts("reportboard.html", { joinScriptsIn: "reportboard/" });
+const PAGE = pageWithScripts("reportboard.html", { joinOwnScripts: true });
 const STUBS = `<script>
 for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardReadMark", "__reportboardUnreadMark", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
   window[name] = async (...args) => JSON.parse(JSON.stringify(window.__api[name](...args) ?? null));
