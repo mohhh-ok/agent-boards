@@ -22,7 +22,7 @@ Open it with the `reportboard` command (a WKWebView window via bun + webview-bun
 
 When nothing is receiving, the window tells the user to say "レポートのコメントを見て" / "check the report's comments" in the conversation. When they do (or say "reportboard を見て" / "check reportboard"), start `watch` (or run `wait`): what was sent meanwhile is handed over at once.
 
-When the user asks you to "open this report again in a window I can send comments from" (「このレポートを、コメントを送れる窓で開き直して」), the window was opened without `--target`: open the same file with `--target`. The comments are the same there.
+When the user asks you to "reopen it so I can send comments" (「コメントを送れるように開き直して」), the window was opened without `--target`: open the same file with `--target`. The comments are the same there.
 
 `reportboard reply` no longer exists. If a note or an older instruction tells you to reply in the window, write in the conversation instead.
 

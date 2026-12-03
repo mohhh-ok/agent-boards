@@ -64,7 +64,7 @@
   .topbar .file { font-weight: 600; color: var(--text); }
   .topbar .dir { color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
   .topbar .status { color: var(--sub); white-space: nowrap; }
-  .topbar .status.is-fresh { color: var(--accent); font-weight: 600; }
+  .topbar .status.is-fresh { color: var(--text); font-weight: 600; }
   .topbar .status.is-warn { color: var(--warn); font-weight: 600; }
   .topbar .changes-jump { white-space: nowrap; }
   .topbar .changes-jump[hidden] { display: none; }
@@ -328,7 +328,8 @@
   .notice[hidden] { display: none; }
   /* A next step, not a fault */
   .notice.is-info { background: var(--page); color: var(--text); }
-  .notice.is-info.is-fresh { color: var(--accent); font-weight: 600; }
+  .notice.is-info.is-fresh { background: var(--changed); font-weight: 600; }
+  .send-panel textarea:disabled { opacity: 0.5; }
 
   /* ---- comments ---- */
   /* What a comment is on: a yellow ground and an underline, unlike the blue tint of a changed block, so both show
@@ -420,9 +421,9 @@
   <span class="dir" id="dir"></span>
   <button type="button" class="text-button lost-jump" id="lost-jump" hidden></button>
   <button type="button" class="text-button changes-jump" id="changes-jump" hidden></button>
-  <span class="status" id="status"></span>
   <button type="button" class="text-button reset-button" id="reset" data-i18n="resetMarks" hidden></button>
   <span class="bar-actions">
+    <span class="status" id="status"></span>
     <span class="delivery" id="delivery" aria-live="polite"></span>
     <button type="button" class="text-button comments-toggle" id="comments-toggle" aria-controls="comments"></button>
     <button type="button" class="send-open" id="send-open" data-i18n="sendToAi" aria-expanded="false" aria-controls="send-panel"></button>
@@ -485,7 +486,7 @@ const STRINGS = {
     commentsToggle: (n) => `コメント ${n}`,
     hintEmpty: "本文の文を選ぶと、コメントを付けられます。書いたコメントは「AI に送る」でまとめて AI に届きます",
     hintShort: "文を選ぶとコメントを付けられます",
-    hintUnnamed: "この窓は AI とつながっていないので、AI には送れません。コメントは保存されます。送るには、AI に「このレポートを、コメントを送れる窓で開き直して」と頼んでください",
+    hintUnnamed: "この画面は AI とつながっていないので、AI には送れません。書いたコメントは保存されます。送るには、AI とのチャットで「コメントを送れるように開き直して」と頼んでください",
     lostInColumn: (n) => `ほかに場所を失ったコメントが ${n} 件、本文の先頭にあります — 見る`,
     commentPlaceholder: "コメントを書く。Enter で保存、Shift+Enter で改行",
     commentHelp: "Enter で保存 ・ Esc でやめる",
@@ -515,9 +516,9 @@ const STRINGS = {
       : `新しい ${fresh} 件と、前に送った ${n - fresh} 件を送ります。AI は新しい物を見分けます`,
     sendToAiFresh: (n) => `AI に送る（新しい ${n}）`,
     nothingToSend: "コメントも一言も無いので、送る物がありません",
-    unnamedSend: "この窓は AI とつながっていないので送れません。AI に「このレポートを、コメントを送れる窓で開き直して」と頼んでください",
+    unnamedSend: "この画面は AI とつながっていないので送れません。AI とのチャットで「コメントを送れるように開き直して」と頼んでください",
     waiting: "AI は受け取れる状態です。送るとすぐ届きます。答えは AI とのチャットに出ます",
-    notWaiting: "AI はいま窓を見ていません。送った物は残り、AI が見に来たら届きます",
+    notWaiting: "AI はいまこの画面を見ていません。送ったコメントは残り、AI が見に来たら届きます",
     sentWaiting: (time) => `AI に送りました ${time}`,
     justSent: (n, stuck) => `${n === 0 ? "一言を" : `コメント ${n} 件を`} AI に送りました。${stuck ? "AI はまだ見ていないので、AI とのチャットで「レポートのコメントを見て」と伝えてください。" : ""}答えと、レポートのどこを直したかは、AI とのチャットに出ます`,
     sentNotWaiting: "送ったコメントは、AI がまだ見ていません。AI とのチャットで「レポートのコメントを見て」と伝えてください",
@@ -549,7 +550,7 @@ const STRINGS = {
     commentsToggle: (n) => `Comments ${n}`,
     hintEmpty: "Select text in the report to comment on it. \"Send to AI\" sends all your comments to the AI at once",
     hintShort: "Select text to comment on it",
-    hintUnnamed: "This window is not connected to the AI, so it cannot send. Your comments are saved. To send them, ask the AI to \"open this report again in a window I can send comments from\"",
+    hintUnnamed: "This screen is not connected to the AI, so it cannot send. Your comments are saved. To send them, ask the AI in your chat to \"reopen it so I can send comments\"",
     lostInColumn: (n) => `${n} more comment${n === 1 ? "" : "s"} lost ${n === 1 ? "its" : "their"} place, at the top of the report — show`,
     commentPlaceholder: "Write a comment. Enter to save, Shift+Enter for a new line",
     commentHelp: "Enter to save · Esc to cancel",
@@ -581,9 +582,9 @@ const STRINGS = {
     },
     sendToAiFresh: (n) => `Send to AI (${n} new)`,
     nothingToSend: "There is nothing to send: no comments and no note",
-    unnamedSend: "This window is not connected to the AI, so it cannot send. Ask the AI to \"open this report again in a window I can send comments from\"",
+    unnamedSend: "This screen is not connected to the AI, so it cannot send. Ask the AI in your chat to \"reopen it so I can send comments\"",
     waiting: "The AI is ready. What you send reaches it right away. Its answer comes in your chat with the AI",
-    notWaiting: "The AI is not looking at the window now. What you send is kept until it looks",
+    notWaiting: "The AI is not looking at this screen now. Your comments are kept until it looks",
     sentWaiting: (time) => `Sent to the AI at ${time}`,
     justSent: (n, stuck) => `Sent ${n === 0 ? "your note" : `${n} comment${n === 1 ? "" : "s"}`} to the AI. ${stuck ? "It has not looked yet: tell it \"check the report's comments\" in your chat. " : ""}Its answer, and what it changed in the report, come in your chat with the AI`,
     sentNotWaiting: "The AI has not looked at what you sent yet. Tell it \"check the report's comments\" in your chat",
