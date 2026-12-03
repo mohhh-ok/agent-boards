@@ -187,6 +187,21 @@ describe("Read on one mark", () => {
     expect(after.list).toEqual([]);
   });
 
+  test("of two marked blocks with the same text, the one pressed is read and the other stays", () => {
+    const ctx = setup();
+    const T = "# R\n\n## One\n\nTotal 10.\n\n## Two\n\nTotal 10.\n\nEnd.\n";
+    show(ctx, T);
+    const v1 = show(ctx, T.replaceAll("Total 10.", "Total 12."));
+    expect(v1.marked).toEqual(["Total 12.:1", "Total 12.:1"]);
+    const second = v1.view.list[1].b;
+    const after = readMark({ ...ctx, blocks: v1.blocks, b: second });
+    expect(after.list.map((m) => m.b)).toEqual([v1.view.list[0].b]);
+    // Opened again, and after a rewrite elsewhere, the read one stays read
+    expect(show(ctx, T.replaceAll("Total 10.", "Total 12."), clock).view.list.map((m) => m.b)).toEqual([v1.view.list[0].b]);
+    const v2 = show(ctx, T.replaceAll("Total 10.", "Total 12.").replace("End.", "End v2."));
+    expect(v2.view.list.map((m) => [m.b, m.v])).toEqual([[v1.view.list[0].b, 1], [v2.blocks.hashes.length - 1, 2]]);
+  });
+
   test("a rendering older than the latest version is refused", () => {
     const ctx = setup();
     show(ctx, A4);

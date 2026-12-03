@@ -147,24 +147,28 @@ function sameBlocks(a: string[], b: string[]): boolean {
   return true;
 }
 
-// The version of each block: 0 when its text is left in the seen version, else the version it had in the latest one,
-// else n. Repeated texts are matched by count
+// The version of each block. A text that is in the latest version keeps the version it had there, the k-th block with
+// a text taking what the k-th had, so of two blocks with the same text the one the user read stays read. Else 0 when
+// the text is left in the seen version (changed back), else n
 function versionsOf(hashes: string[], data: MarksFile, n: number): number[] {
   const seenLeft = counts(data.seen);
   const latestLeft = new Map<string, number[]>();
   if (data.latest !== null) {
     data.latest.blocks.forEach((h, i) => {
       const v = data.latest!.version[i];
-      if (v > 0) latestLeft.set(h, [...(latestLeft.get(h) ?? []), v]);
+      latestLeft.set(h, [...(latestLeft.get(h) ?? []), v]);
+      if (v === 0) seenLeft.set(h, (seenLeft.get(h) ?? 0) - 1);
     });
   }
   return hashes.map((h) => {
+    const carried = latestLeft.get(h)?.shift();
+    if (carried !== undefined) return carried;
     const seen = seenLeft.get(h) ?? 0;
     if (seen > 0) {
       seenLeft.set(h, seen - 1);
       return 0;
     }
-    return latestLeft.get(h)?.shift() ?? n;
+    return n;
   });
 }
 
