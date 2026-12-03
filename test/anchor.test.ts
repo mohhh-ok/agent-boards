@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 // anchor.js is CommonJS shared with the window (<script>)
-const anchor = require("../anchor.js");
+const anchor = require("../lib/anchor.js");
 
 function edit(oldText: string, newText: string, caret: number, range: { start: number; end: number }) {
   return anchor.shiftRange(range, anchor.diff(oldText, newText, caret));

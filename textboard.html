@@ -2,7 +2,7 @@
 <!--
   textboard.html — a window where the user edits a text file (mostly Markdown or plain text) directly, comments on any
   passage, and sends instructions to the AI (the calling agent). No build step and no external dependencies
-  (it only loads anchor.js and enterKey.js from the same directory).
+  (it only loads lib/anchor.js and enterKey.js from this repository).
 
   - The text is edited as is in a textarea. A #mirror with the same typesetting sits behind it and highlights the commented ranges
   - Reading and writing files and sending instructions go through the __textboard* functions that textboard.ts injects with webview.bind
@@ -367,7 +367,7 @@
     <span id="hint"></span>
   </div>
 </footer>
-<script src="anchor.js"></script>
+<script src="lib/anchor.js"></script>
 <script src="enterKey.js"></script>
 <script>
 (function () {
