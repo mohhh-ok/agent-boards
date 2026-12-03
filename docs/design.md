@@ -486,7 +486,7 @@ module script（`import`/`export`）にしない理由: `file://` のページ�
 1. `<link rel="stylesheet" href="…">` を `<style>…</style>` に書き換える（今は拾わない）。いつも行う
 2. 呼ぶ側が繋げると指定したとき（`pageWithScripts(page, { joinOwnScripts: true })`）、ページの名前のディレクトリ（`reportboard.html` なら `reportboard/`）の下の `<script src>` が続く所を、中身を繋げて 1 つの `<script>` にする。指定しなければ今までどおり 1 本ずつ別の `<script>` に書き込む。ディレクトリはページの名前から求め、道具の中で `reportboard/` と決め打ちしないので、textboard を分けたときも同じ引数で使える。ページの自分のスクリプトか（ページの名前のディレクトリの下か）を決める関数は 1 つで、`pageWithScripts` と `ownScripts` が使う。`pageOwnCode`（ページ自身のコードの検査に使う）は HTML と `ownScripts` の中身で、HTML が読まないファイルは窓で動かないので見ない。`<script src>` のタグは 1 つの正規表現で一度だけ拾い、続いたタグのうちそのディレクトリの下の物を繋げる（ディレクトリの名前から正規表現を組み立てない）
 
-繋げるのは happy-dom（bun test のページテスト `test/reportboard-page.test.ts`・`test/reload.test.ts`）の呼び出しだけ。happy-dom は script を 1 本ずつ関数で包んで動かすので（`happy-dom/lib/javascript/JavaScriptCompiler.js` の `compile` が `(function anonymous($happy_dom) {` で包む。試すと、前の script の `const` が後の script から `undefined` になった）、別々の `<script>` のままだと共有の状態が見えない。繋げると今の 1 本の `<script>` と同じ中身になる。
+繋げるのは happy-dom（bun test のページテスト `test/reportboard-page.test.ts`・`test/reload.test.ts`・`test/reportboard-load-order.test.ts`）の呼び出しだけ。happy-dom は script を 1 本ずつ関数で包んで動かすので（`happy-dom/lib/javascript/JavaScriptCompiler.js` の `compile` が `(function anonymous($happy_dom) {` で包む。試すと、前の script の `const` が後の script から `undefined` になった）、別々の `<script>` のままだと共有の状態が見えない。繋げると今の 1 本の `<script>` と同じ中身になる。
 
 preview（`scripts/preview-report.ts`）は繋げずに、窓と同じく別々の `<script>` のまま動かす（親セッションの判断）。preview は人が窓と同じ動きを確かめる道具で、読み方が窓と違うと片方だけで起きる違い（1 本の script で例外が出たとき、別々なら後の script は動き、繋げると全部止まる）を見落とすため。preview は本物のブラウザなので、別々のインラインの script でもトップレベルの `const`・`let`・`function` は共有される。
 
