@@ -8,11 +8,15 @@ Notes for changing the window itself. For usage, see [reportboard.md](reportboar
 - `reportboard.html`: the page (HTML/CSS/JS, no external dependencies besides `enterKey.js` and `lib/commentCards.js`, shared with textboard). It receives rendered HTML; it does not parse Markdown
 - `lib/report.ts`: Markdown → HTML with `marked`, including the breakdown lists, numeric columns and quantities. Blocks carry `data-src="<first line>-<last line>"` of the Markdown they came from. Tested in `test/report.test.ts`
 - `lib/reportText.ts`: `indexReport(html)` makes the report's text (the HTML without tags, entities decoded: what the page's `textContent` gives), adds `data-o` (the block's offset in that text) to the blocks, and lists the headings, table cells and breakdown rows. From an offset it gives the Markdown line, the section and the row. Tested in `test/reportText.test.ts`
-- `lib/comments.ts`: the comments file per report in `<home>/comments/<sha256 of the report's path>.json`. Every change happens under `<file>.lock` (a directory), so two windows writing at once lose nothing (`test/concurrency.test.ts`). A file that cannot be parsed is never written (`UnreadableComments`)
+- `lib/comments.ts`: the comments file per report in `<home>/comments/<sha256 of the report's path>.json`. Every change happens under `<file>.lock`, taken with `tryLock` / `releaseLock` from `lib/lock.ts`, so two windows writing at once lose nothing (`test/concurrency.test.ts`). A file that cannot be parsed is never written (`UnreadableComments`)
 - `lib/reportComments.ts`: adding, changing, deleting and attaching comments again, placing them on a new version of the report, and what is sent. Tested in `test/reportComments.test.ts`
 - `lib/anchor.js`: finding a quote by its text and the text around it. Shared with textboard's page
-- `lib/outbox.ts`, `lib/windows.ts`, `lib/lang.ts`: shared with textboard (and moodboard for the last two)
+- `lib/lock.ts`: a lock between processes, a directory holding its owner's token. Released only by its owner; a stale one is taken over while holding `<lock>.break`. Used by `lib/comments.ts` and `lib/windows.ts`. Tested in `test/lock.test.ts`
+- `lib/files.ts`: writing a file through a temporary file and a rename (`writeFileAtomic`), a file's `{ mtimeMs, size }` (`stampOf`) and mtime (`mtimeOf`), where a file's comments live (`commentsPath`), and error codes (`isErrorCode`)
+- `lib/cli.ts`: how the commands report wrong arguments, a bad `--target` name, a state directory they cannot use and a text file they cannot open. The wording comes from each command's messages
+- `lib/outbox.ts`, `lib/windows.ts`, `lib/lang.ts`, `lib/lock.ts`, `lib/files.ts`, `lib/cli.ts`: shared with textboard; moodboard uses `lib/windows.ts`, `lib/lang.ts` and `lib/cli.ts` (and the lock and file helpers through `lib/windows.ts`)
 - `scripts/preview-report.ts`: serves the page over http with `createReportWindow` behind it, for checking in a browser
+- `scripts/inline-scripts.ts`: `pageWithScripts(page)` returns a page with its `<script src="…">` files written into it, for `scripts/preview-report.ts` and the page tests, where the relative paths do not load
 - `test/reportboard-page.test.ts`: runs the page script in happy-dom with the bound functions stubbed, for behaviour that does not depend on layout (happy-dom measures nothing, so no row counts as clipped)
 
 ## How it works
