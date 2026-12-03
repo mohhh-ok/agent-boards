@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { commentsPath, writeFileAtomic } from "./files.ts";
+import { commentsPath, isErrorCode, writeFileAtomic } from "./files.ts";
 import type { LedgerPart } from "./reportText.ts";
 
 // Where a comment was made, for placing it again when its text is gone (lib/reportComments.ts). Texts have their
@@ -106,8 +106,4 @@ function withLock<T>(path: string, change: () => T): T {
   } finally {
     rmSync(lock, { recursive: true, force: true });
   }
-}
-
-function isErrorCode(error: unknown, code: string): boolean {
-  return error instanceof Error && "code" in error && error.code === code;
 }

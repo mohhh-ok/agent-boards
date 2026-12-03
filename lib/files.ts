@@ -3,6 +3,10 @@ import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
+export function isErrorCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
+}
+
 // The comments on a file live apart from it, under the command's home (~/.textboard, ~/.reportboard)
 export function commentsPath(home: string, path: string): string {
   return join(home, "comments", createHash("sha256").update(path).digest("hex") + ".json");

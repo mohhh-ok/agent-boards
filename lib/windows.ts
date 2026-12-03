@@ -10,6 +10,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Lang } from "./lang.ts";
+import { isErrorCode } from "./files.ts";
 
 export const READY_TIMEOUT_MS = 20_000;
 export const ACK_POLL_MS = 100;
@@ -322,8 +323,4 @@ export function createWindowHost(options: WindowHostOptions) {
 
 export function isValidTargetName(name: string | undefined): name is string {
   return name !== undefined && TARGET_NAME_PATTERN.test(name);
-}
-
-function isErrorCode(error: unknown, code: string): boolean {
-  return error instanceof Error && "code" in error && error.code === code;
 }

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, u
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { WindowHost } from "./windows.ts";
+import { isErrorCode } from "./files.ts";
 
 export const OUTBOX_DIR_NAME = "outbox";
 const WAIT_POLL_MS = 300;
@@ -58,7 +59,7 @@ export function createOutbox(host: WindowHost) {
       try {
         renameSync(from, claimed);
       } catch (error) {
-        if (error instanceof Error && "code" in error && error.code === "ENOENT") continue;
+        if (isErrorCode(error, "ENOENT")) continue;
         throw error;
       }
       const content = readFileSync(claimed, "utf8");
