@@ -262,6 +262,82 @@ describe("the report is rewritten", () => {
     expect(marked(page)).toBe("Setup 0.5");
   });
 
+  describe("deleting the lost comments at once", () => {
+    const GONE = REPORT.replace("  - Adapter 0.5\n", "").replace("  > Assumes the existing form\n", "");
+    const button = (page: Page, text: string) => [...page.document.querySelectorAll("#lost-comments button")].find((b) => b.textContent === text) as unknown as HTMLElement | undefined;
+    const stored = (page: Page) => (JSON.parse(readFileSync(commentsPath(page.home, page.path), "utf8")) as { comments: { body: string }[] }).comments.map((c) => c.body);
+
+    async function twoLostOneKept() {
+      const page = await openPage(REPORT);
+      select(page, "#report .ledger-body li", "Adapter 0.5");
+      await addComment(page, "Lost 1");
+      select(page, "#report .ledger-body blockquote", "existing form");
+      await addComment(page, "Lost 2");
+      select(page, "#report p", "two parts");
+      await addComment(page, "Kept");
+      expect(button(page, "Delete all")).toBeUndefined();
+      writeFileSync(page.path, GONE);
+      await until(() => page.document.querySelectorAll(".lost-comments .comment-card").length === 2, "the lost comments");
+      return page;
+    }
+
+    test("Delete all, then Delete: only the attached comment is left, and the box and its notices go", async () => {
+      const page = await twoLostOneKept();
+      const { document } = page;
+      button(page, "Delete all")!.click();
+      expect(document.querySelector(".lost-confirm p")?.textContent).toBe("Delete the 2 comments that lost their place? This cannot be undone.");
+      expect(document.activeElement?.textContent).toBe("Cancel");
+      button(page, "Delete")!.click();
+      await until(() => document.getElementById("lost-comments") === null, "the lost comments to go");
+      expect(stored(page)).toEqual(["Kept"]);
+      expect(cards(page)).toEqual(["Kept"]);
+      expect((document.getElementById("lost-jump") as unknown as { hidden: boolean }).hidden).toBe(true);
+      expect((document.getElementById("comments-lost") as unknown as { hidden: boolean }).hidden).toBe(true);
+    });
+
+    test("Cancel and Esc delete nothing", async () => {
+      const page = await twoLostOneKept();
+      const { document, window } = page;
+      button(page, "Delete all")!.click();
+      button(page, "Cancel")!.click();
+      expect(document.querySelector(".lost-confirm")).toBeNull();
+      expect(document.activeElement?.id).toBe("lost-delete-all");
+      button(page, "Delete all")!.click();
+      document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.querySelector(".lost-confirm")).toBeNull();
+      expect(stored(page)).toEqual(["Lost 1", "Lost 2", "Kept"]);
+      expect(document.querySelectorAll(".lost-comments .comment-card")).toHaveLength(2);
+    });
+
+    test("when every comment was lost, the file goes", async () => {
+      const page = await openPage(REPORT);
+      select(page, "#report .ledger-body li", "Adapter 0.5");
+      await addComment(page, "Lost");
+      writeFileSync(page.path, GONE);
+      await until(() => page.document.getElementById("lost-comments") !== null, "the lost comment");
+      button(page, "Delete all")!.click();
+      expect(page.document.querySelector(".lost-confirm p")?.textContent).toBe("Delete the comment that lost its place? This cannot be undone.");
+      button(page, "Delete")!.click();
+      await until(() => page.document.getElementById("lost-comments") === null, "the lost comment to go");
+      expect(existsSync(commentsPath(page.home, page.path))).toBe(false);
+    });
+
+    test("only those shown in the question: one attached again in another window stays", async () => {
+      const page = await twoLostOneKept();
+      const { document } = page;
+      button(page, "Delete all")!.click();
+      // Another window on the same report attaches "Lost 1" again
+      const other = createReportWindow({ target: null, home: page.home });
+      const shown = other.open(page.path);
+      const lost1 = shown.comments.find((c) => c.body === "Lost 1")!;
+      const at = shown.text.indexOf("Setup 0.5");
+      expect(other.comment({ op: "reattach", id: lost1.id, selection: { start: at, end: at + 9, quote: "Setup 0.5", prefix: "", suffix: "" }, shown: shown.stamp }).ok).toBe(true);
+      button(page, "Delete")!.click();
+      await until(() => document.getElementById("lost-comments") === null, "the lost comments to go");
+      expect(stored(page)).toEqual(["Lost 1", "Kept"]);
+    });
+  });
+
   test("the comment marks and the change marks both show on the same text", async () => {
     const page = await openPage(REPORT);
     const { document } = page;
