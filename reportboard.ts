@@ -34,6 +34,7 @@ import { installEditMenu } from "./editMenu.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
 import { readComments, UnreadableComments } from "./lib/comments.ts";
 import { commentsPath, sameStamp, stampOf, type DiskStamp } from "./lib/files.ts";
+import { changeBlocks, clearMarks, marksVersion, recordMarks, UnreadableMarks, type ChangeBlocks } from "./lib/changeMarks.ts";
 import { checkedTextFile, createCliErrors, fatal } from "./lib/cli.ts";
 import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, removeLostComments, SelectionGone, type Selection } from "./lib/reportComments.ts";
 
@@ -266,12 +267,28 @@ export function createReportWindow(config: { target: string | null; home: string
       return { comments: [], commentsError: { path: error.path }, delivery: null, commentsVersion: version };
     }
   };
+  // The change marks of the last rendering. Every window records the versions it renders in the shared marks file
+  // (lib/changeMarks.ts); the page sends back the marksVersion it shows, so a clear in another window reaches it too
+  let shownBlocks: { stamp: DiskStamp; mtimeMs: number; blocks: ChangeBlocks } | null = null;
+  const marksNow = () => {
+    const version = currentPath === null ? null : marksVersion(home, currentPath);
+    if (currentPath === null || shownBlocks === null) return { marks: null, marksError: null, marksVersion: version };
+    try {
+      const marks = recordMarks({ home, reportPath: currentPath, blocks: shownBlocks.blocks, mtimeMs: shownBlocks.mtimeMs });
+      return { marks, marksError: null, marksVersion: version };
+    } catch (error) {
+      if (!(error instanceof UnreadableMarks)) throw error;
+      return { marks: null, marksError: { path: error.path }, marksVersion: version };
+    }
+  };
   const renderNow = (path: string) => {
     const { index, ...report } = renderFile(path);
     shownIndex = { stamp: report.stamp, index };
+    const blocks = changeBlocks(report.html);
+    shownBlocks = { stamp: report.stamp, mtimeMs: report.modifiedAt, blocks };
     config.onRender?.({ title: report.title, path });
     // text: the report's text, from which the page takes the quote and context of a selection
-    return { ...report, text: index.text, target, ...commentsNow() };
+    return { ...report, html: blocks.html, text: index.text, target, ...commentsNow(), ...marksNow() };
   };
 
   function open(path: string) {
@@ -281,10 +298,11 @@ export function createReportWindow(config: { target: string | null; home: string
 
   // A new rendering when the file on disk is not the version the page shows (shown), else the comments when they are
   // not the version the page shows (shownComments). Throws nothing: renderError says why the report could not be shown
-  function poll(shown: DiskStamp, shownComments: string | null) {
+  function poll(shown: DiskStamp, shownComments: string | null, shownMarks: string | null = null) {
     let report: ReturnType<typeof renderNow> | null = null;
     let renderError: string | null = null;
     let comments: ReturnType<typeof commentsNow> | null = null;
+    let marks: ReturnType<typeof marksNow> | null = null;
     let missing = false;
     if (currentPath !== null) {
       try {
@@ -296,6 +314,7 @@ export function createReportWindow(config: { target: string | null; home: string
         if (next.error !== null && renderError !== lastRenderError) console.error(`could not render ${path}: ${next.error.stack}`);
         lastRenderError = renderError;
         if (next.unchanged && commentsVersion() !== shownComments) comments = commentsNow();
+        if (next.unchanged && marksVersion(home, path) !== shownMarks) marks = marksNow();
       } catch (error) {
         const message = (error as Error).message;
         if (message !== lastRenderError) console.error(`could not read the comments: ${(error as Error).stack}`);
@@ -304,7 +323,22 @@ export function createReportWindow(config: { target: string | null; home: string
       }
     }
     const waiting = target !== null && outbox.waiterAlive(target);
-    return { report, renderError, comments, missing, waiting };
+    return { report, renderError, comments, marks, missing, waiting };
+  }
+
+  // "Clear the change marks": what the page shows becomes the seen version. Only when the page shows the last rendering,
+  // so marks the user has not seen yet are never cleared
+  function clearChangeMarks(shown: DiskStamp) {
+    if (currentPath === null || shownBlocks === null) return { ok: false, error: "not loaded" };
+    if (!sameStamp(shownBlocks.stamp, shown)) return { ok: false, error: "changed" };
+    try {
+      const version = marksVersion(home, currentPath);
+      const marks = clearMarks({ home, reportPath: currentPath, blocks: shownBlocks.blocks });
+      return { ok: true, marks, marksError: null, marksVersion: version };
+    } catch (error) {
+      if (error instanceof UnreadableMarks) return { ok: false, error: "unreadable", path: error.path };
+      return { ok: false, error: (error as Error).message };
+    }
   }
 
   // Errors are returned, so the page can keep what the user wrote
@@ -360,7 +394,7 @@ export function createReportWindow(config: { target: string | null; home: string
     }
   }
 
-  return { open, poll, comment, send, currentPath: () => currentPath };
+  return { open, poll, comment, send, clearChangeMarks, currentPath: () => currentPath };
 }
 
 function runWindow(config: WindowConfig) {
@@ -395,18 +429,19 @@ function runWindow(config: WindowConfig) {
 
   // Called by the page every 500 ms with the version of the report and of the comments it shows. Nothing here may throw
   // past the replace request: a thrown error loses the whole answer
-  webview.bind("__reportboardPoll", (shown: DiskStamp = null, shownComments: string | null = null) => {
+  webview.bind("__reportboardPoll", (shown: DiskStamp = null, shownComments: string | null = null, shownMarks: string | null = null) => {
     let replaceUrl: string | null = null;
     try {
       replaceUrl = config.target === null ? null : host.takeReplaceRequest(config.target);
     } catch (error) {
       console.error(`could not read the replace request: ${(error as Error).message}`);
     }
-    return { replaceUrl, ...report.poll(shown, shownComments) };
+    return { replaceUrl, ...report.poll(shown, shownComments, shownMarks) };
   });
 
   webview.bind("__reportboardComment", (request: CommentRequest) => report.comment(request));
   webview.bind("__reportboardSendComments", (payload: { instruction: string }) => report.send(payload));
+  webview.bind("__reportboardClearMarks", (shown: DiskStamp) => report.clearChangeMarks(shown));
 
   // The page reports here what went wrong on its side, so it reaches the window's log
   webview.bind("__reportboardLog", (text: string) => {

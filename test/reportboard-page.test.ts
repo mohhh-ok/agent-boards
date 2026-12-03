@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type HTMLTextAreaElement, Window } from "happy-dom";
@@ -12,7 +12,7 @@ import { pageWithScripts } from "../scripts/inline-scripts.ts";
 // row counts as clipped and cards are not placed by height
 const PAGE = pageWithScripts("reportboard.html");
 const STUBS = `<script>
-for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
+for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
   window[name] = async (...args) => JSON.parse(JSON.stringify(window.__api[name](...args) ?? null));
 }
 </script>`;
@@ -37,12 +37,18 @@ async function until(check: () => boolean, what: string) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function openPage(md: string, options: { target?: string | null } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "rb-page-"));
-  dirs.push(dir);
-  const path = join(dir, "report.md");
-  writeFileSync(path, md);
-  const home = join(dir, "home");
+// same: another window on the report of an open page (the same file and home)
+async function openPage(md: string, options: { target?: string | null; same?: { path: string; home: string } } = {}) {
+  let path: string;
+  let home: string;
+  if (options.same) ({ path, home } = options.same);
+  else {
+    const dir = mkdtempSync(join(tmpdir(), "rb-page-"));
+    dirs.push(dir);
+    path = join(dir, "report.md");
+    writeFileSync(path, md);
+    home = join(dir, "home");
+  }
   const target = options.target === undefined ? `test-${process.pid}-${Math.random().toString(16).slice(2, 8)}` : options.target;
   if (target !== null) outboxes.push(join(`/tmp/reportboard-${process.getuid?.() ?? 0}`, "outbox", target));
   const api = createReportWindow({ target, home });
@@ -55,9 +61,10 @@ async function openPage(md: string, options: { target?: string | null } = {}) {
   (window as unknown as { __api: Record<string, (...a: never[]) => unknown> }).__api = {
     __reportboardLoad: () => api.open(path),
     __reportboardReady: () => null,
-    __reportboardPoll: (shown, shownComments) => ({ replaceUrl: null, ...api.poll(shown, shownComments) }),
+    __reportboardPoll: (shown, shownComments, shownMarks) => ({ replaceUrl: null, ...api.poll(shown, shownComments, shownMarks) }),
     __reportboardComment: (request) => api.comment(request),
     __reportboardSendComments: (payload) => api.send(payload),
+    __reportboardClearMarks: (shown) => api.clearChangeMarks(shown),
     __reportboardLog: (text) => {
       logs.push(text);
       return null;
@@ -369,10 +376,64 @@ describe("the report is rewritten", () => {
     const reset = document.getElementById("reset") as unknown as HTMLButtonElement;
     expect(reset.textContent).toBe("Clear the change marks");
     reset.click();
-    expect(document.querySelectorAll(".is-changed").length).toBe(0);
-    expect((reset as unknown as { hidden: boolean }).hidden).toBe(true);
+    await until(() => document.querySelectorAll(".is-changed").length === 0, "the marks to go");
+    expect((document.getElementById("marks-row") as unknown as { hidden: boolean }).hidden).toBe(true);
     expect(cards(page)).toEqual(["Keep me"]);
     expect(document.getElementById("status")?.textContent).toBe("Cleared the change marks");
+  });
+});
+
+describe("the change marks stay until the user clears them", () => {
+  // Each rewrite gets a new mtime, as the AI's writes would
+  let mtime = Date.parse("2026-12-03T03:00:00Z") / 1000;
+  const rewrite = (path: string, text: string) => {
+    writeFileSync(path, text);
+    mtime += 60;
+    utimesSync(path, mtime, mtime);
+  };
+  const marks = (page: Page) =>
+    [...page.document.querySelectorAll("#report .is-changed")].map((el) => `${el.getAttribute("data-v")}:${el.getAttribute("data-c")}`);
+  const legend = (page: Page) => [...page.document.querySelectorAll("#marks-legend .legend-chip")].map((el) => el.textContent);
+
+  const A = "# R\n\nAlpha.\n\nBeta.\n\nGamma.\n";
+  const B = "# R\n\nAlpha.\n\nBeta changed.\n\nGamma.\n";
+  const C = "# R\n\nAlpha changed.\n\nBeta changed.\n\nGamma.\n";
+
+  test("A → B → C: version 1 and version 2 in their own colours, with a legend; the same after opening again", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, B);
+    await until(() => marks(page).length === 1, "version 1");
+    rewrite(page.path, C);
+    await until(() => marks(page).length === 2, "version 2");
+    expect(marks(page)).toEqual(["2:1", "1:0"]);
+    // The swatch's number, then the version, the file's mtime of that version and how many of its marks are left
+    const time = (s: number) => new Date(s * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+    expect(legend(page)).toEqual([`1Version 1  ${time(mtime - 60)} · 1 change`, `2Version 2  ${time(mtime)} · 1 change`]);
+    expect(page.document.getElementById("changes-jump")?.textContent).toBe("2 changes — show");
+    const again = await openPage(C, { same: { path: page.path, home: page.home } });
+    expect(marks(again)).toEqual(["2:1", "1:0"]);
+  });
+
+  test("clearing in one window clears the other; the next rewrite is version 1", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, B);
+    await until(() => marks(page).length === 1, "version 1");
+    const other = await openPage(B, { same: { path: page.path, home: page.home } });
+    expect(marks(other)).toEqual(["1:0"]);
+    (other.document.getElementById("reset") as unknown as HTMLButtonElement).click();
+    await until(() => marks(page).length === 0, "the other window's marks to go");
+    rewrite(page.path, C);
+    await until(() => marks(page).length === 1, "the next rewrite");
+    expect(marks(page)).toEqual(["1:0"]);
+  });
+
+  test("the version tags are not part of the report's text: a comment on a marked block keeps its quote", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, B);
+    await until(() => marks(page).length === 1, "version 1");
+    select(page, "#report p", "Beta changed");
+    await addComment(page, "Why?");
+    expect(marked(page)).toBe("Beta changed");
   });
 });
 

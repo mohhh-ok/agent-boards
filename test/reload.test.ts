@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { stampOf } from "../lib/files.ts";
+import { changeBlocks } from "../lib/changeMarks.ts";
 import { renderReport } from "../lib/report.ts";
 import { nextRendering } from "../reportboard.ts";
 import { pageWithScripts } from "../scripts/inline-scripts.ts";
@@ -101,7 +102,15 @@ describe("the page asks again for a version it could not show", () => {
       target: null,
     });
     const first = reportOf("# Old title\n\nText\n", { mtimeMs: 1, size: 10 });
-    const edited = reportOf("# New title\n\n## A\n\nx\n\n## B\n\ny\n", { mtimeMs: 2, size: 11 });
+    const editedReport = reportOf("# New title\n\n## A\n\nx\n\n## B\n\ny\n", { mtimeMs: 2, size: 11 });
+    // The window marks the new title as changed in version 1
+    const edited = {
+      ...editedReport,
+      html: changeBlocks(editedReport.html).html,
+      marks: { list: [{ b: 0, v: 1 }], versions: [{ n: 1, at: new Date(2).toISOString(), count: 1 }] },
+      marksError: null,
+      marksVersion: "1:1",
+    };
     // Broken: the page throws while rendering it
     const broken = { ...edited, headings: null };
     const stubs = `<script>
@@ -128,8 +137,8 @@ window.__reportboardPoll = async (shown) => {
     const w = window as unknown as { __polls: unknown[]; __pageLog: string[] };
     const title = () => window.document.querySelector("#report h1")?.textContent;
     for (let i = 0; i < 300 && w.__polls.length < 3; i++) await Bun.sleep(10);
-    // Compared with the version shown in full, not with the half-built one: what changed is marked
-    expect(window.document.querySelectorAll(".is-changed").length).toBeGreaterThan(0);
+    // The marks of the version shown in full are painted
+    expect([...window.document.querySelectorAll(".is-changed")].map((el) => el.textContent)).toEqual(["New title"]);
     expect(title()).toBe("New title");
     // Shown in full this time: the contents list the broken rendering could not build
     expect(window.document.querySelectorAll("#toc-list li").length).toBe(2);

@@ -68,17 +68,61 @@
   .topbar .status.is-warn { color: var(--warn); font-weight: 600; }
   .topbar .changes-jump { white-space: nowrap; }
   .topbar .changes-jump[hidden] { display: none; }
-  /* What changed in the last reload: a bar on the left and a light tint, until the next reload */
+  /* What changed since the user last cleared the marks: a bar on the left and a light tint in the colour of the rewrite
+     it changed in. No yellow or orange, which are the comments' colours */
+  [data-c="0"] { --v: #2f5fd0; }
+  [data-c="1"] { --v: #2e8540; }
+  [data-c="2"] { --v: #7a4fd0; }
+  [data-c="3"] { --v: #c03a85; }
+  [data-c="4"] { --v: #138a92; }
+  [data-c="5"] { --v: #c43c3c; }
+  @media (prefers-color-scheme: dark) {
+    [data-c="0"] { --v: #8fb0ff; }
+    [data-c="1"] { --v: #7fcf8f; }
+    [data-c="2"] { --v: #b9a0ff; }
+    [data-c="3"] { --v: #f08cc4; }
+    [data-c="4"] { --v: #6fd0d6; }
+    [data-c="5"] { --v: #ff9090; }
+  }
+  .report .is-changed { --tint: color-mix(in srgb, var(--v) 12%, var(--page)); }
+  @media (prefers-color-scheme: dark) { .report .is-changed { --tint: color-mix(in srgb, var(--v) 22%, var(--page)); } }
   /* The mark sits in the gutter left of the block, so it never covers the text; the bar is the same distance from
      the column's edge for every kind of block. A list item reaches over its bullet too */
   .report .is-changed, .report tr.is-changed > td:first-child {
     --mark-reach: 12px;
-    box-shadow: calc(-1 * var(--mark-reach)) 0 0 var(--changed), calc(-3px - var(--mark-reach)) 0 0 var(--accent);
+    box-shadow: calc(-1 * var(--mark-reach)) 0 0 var(--tint), calc(-3px - var(--mark-reach)) 0 0 var(--v);
   }
-  .report .is-changed, .report tr.is-changed > td { background: var(--changed); }
+  .report .is-changed, .report tr.is-changed > td { background: var(--tint); }
   .report li.is-changed:not(.ledger-row) { --mark-reach: calc(1.4em + 12px); }
   .report tr.is-changed { box-shadow: none; background: none; }
   .report blockquote.note.is-changed { border-left-color: transparent; }
+  /* The version's number, in the gutter left of the bar. Drawn from data-v, so it is not in the report's text */
+  .report .is-changed, .report tr.is-changed > td:first-child { position: relative; }
+  .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before {
+    content: attr(data-v);
+    position: absolute; top: 0.3em; right: calc(100% + var(--mark-reach) + 5px);
+    min-width: 16px; padding: 0 3px; border-radius: 3px;
+    background: var(--v); color: #fff;
+    font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-style: normal;
+    user-select: none; -webkit-user-select: none;
+  }
+  @media (prefers-color-scheme: dark) { .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before { color: #10131a; } }
+  /* The second row of the bar, while there are marks: where they are, what each colour is, and the clear button */
+  .marks-row {
+    flex: 1 0 100%; order: 98;
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
+    margin: 8px -28px -10px; padding: 6px 28px;
+    border-top: 1px solid var(--line);
+  }
+  .marks-row[hidden] { display: none; }
+  .marks-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .legend-chip { color: var(--text); white-space: nowrap; }
+  .legend-swatch {
+    display: inline-block; min-width: 16px; margin-right: 6px; padding: 0 3px; border-radius: 3px;
+    background: var(--v); color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center;
+  }
+  @media (prefers-color-scheme: dark) { .legend-swatch { color: #10131a; } }
+  .marks-row .reset-button { margin-left: auto; }
 
   /* ---- layout ---- */
   .shell {
@@ -438,8 +482,6 @@
   <span class="file" id="file"></span>
   <span class="dir" id="dir"></span>
   <button type="button" class="text-button lost-jump" id="lost-jump" hidden></button>
-  <button type="button" class="text-button changes-jump" id="changes-jump" hidden></button>
-  <button type="button" class="text-button reset-button" id="reset" data-i18n="resetMarks" hidden></button>
   <span class="bar-actions">
     <span class="status" id="status"></span>
     <span class="delivery" id="delivery" aria-live="polite"></span>
@@ -457,7 +499,13 @@
       <button type="submit" class="primary-button" id="send-do" data-i18n="send"></button>
     </div>
   </form>
+  <div class="marks-row" id="marks-row" hidden>
+    <button type="button" class="text-button changes-jump" id="changes-jump"></button>
+    <span class="marks-legend" id="marks-legend"></span>
+    <button type="button" class="text-button reset-button" id="reset" data-i18n="resetMarks"></button>
+  </div>
   <p class="notice" id="comments-error" role="alert" hidden></p>
+  <p class="notice" id="marks-error" role="alert" hidden></p>
   <p class="notice is-info" id="delivery-notice" aria-live="polite" hidden></p>
 </header>
 <div class="shell">
@@ -493,6 +541,11 @@ const STRINGS = {
     renderFailed: (e) => `書き換わった内容を表示できませんでした。読み直しを続けます: ${e}`,
     resetMarks: "変わった所の印を消す",
     marksCleared: "変わった所の印を消しました",
+    marksClearChanged: "ちょうどレポートが書き換わったので消していません。新しい版を確かめてから、もう一度押してください",
+    marksClearFailed: (reason) => `変わった所の印を消せませんでした: ${reason}`,
+    marksUnreadable: (path) => `変わった所の記録を読めません。上書きしないので、中身を確かめてください: ${path}`,
+    versionLegend: (n, time, count) => `版 ${n}　${time} · ${count} か所`,
+    versionJump: "この版で変わった所を順に見る",
     more: "続きを読む",
     less: "閉じる",
     close: "閉じる",
@@ -561,6 +614,11 @@ const STRINGS = {
     renderFailed: (e) => `Could not show the new version; still trying: ${e}`,
     resetMarks: "Clear the change marks",
     marksCleared: "Cleared the change marks",
+    marksClearChanged: "The report was just rewritten, so nothing was cleared. Look at the new version, then press again",
+    marksClearFailed: (reason) => `Could not clear the change marks: ${reason}`,
+    marksUnreadable: (path) => `The change marks file cannot be read. It is left as it is; check its contents: ${path}`,
+    versionLegend: (n, time, count) => `Version ${n}  ${time} · ${count} change${count === 1 ? "" : "s"}`,
+    versionJump: "Go through what changed in this version",
     more: "Read more",
     less: "Show less",
     close: "Close",
@@ -1608,71 +1666,111 @@ $sendPanel.addEventListener("submit", async (event) => {
   }
 });
 
-// ---------------- What changed in a reload ----------------
-// Compared by text, block by block (table rows, list items, paragraphs, headings, code, notes). A block whose text was
-// not in the previous rendering is new or changed. What the page adds (data-ui) is skipped
-const BLOCKS = ":scope > p, :scope > blockquote, :scope > pre, tr, li, h1, h2, h3, h4";
-const changed = [];
+// ---------------- What changed since the user last cleared the marks ----------------
+// The window process compares the blocks with the version the user last cleared the marks on and numbers the rewrites
+// after it (lib/changeMarks.ts); the page only paints. Blocks carry data-b, the marks say which ones and in which version
+const MARK_COLORS = 6;
+let changed = [];
+let marksVersions = [];
 let changeIndex = 0;
+let shownMarksVersion = null;
+const $marksRow = document.getElementById("marks-row");
 const $jump = document.getElementById("changes-jump");
+const $legend = document.getElementById("marks-legend");
 const $reset = document.getElementById("reset");
+const $marksError = document.getElementById("marks-error");
 
-function blocksNow() {
-  // A changed detail of a breakdown row marks the row: a closed row hides its details
-  return [...$report.querySelectorAll(BLOCKS)].filter((el) => !el.closest("[data-ui], thead, .ledger-text"));
+// Today: the time only; another day: the date too
+function versionTime(iso) {
+  const date = new Date(iso);
+  const locale = lang === "ja" ? "ja-JP" : "en-US";
+  const time = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString(locale, { month: "numeric", day: "numeric" })} ${time}`;
 }
 
-// The report's own text: the buttons inside a breakdown row are left out
-function blockText(el) {
-  const copy = el.cloneNode(true);
-  for (const extra of copy.querySelectorAll("[data-ui]")) extra.remove();
-  return copy.textContent.replace(/\s+/g, " ").trim();
+function colorOf(v) {
+  return (v - 1) % MARK_COLORS;
 }
 
-function blockTexts() {
-  const counts = new Map();
-  for (const el of blocksNow()) {
-    const key = blockText(el);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+function setMarks(next) {
+  if (!next) return;
+  shownMarksVersion = next.marksVersion ?? null;
+  $marksError.hidden = !next.marksError;
+  $marksError.textContent = next.marksError ? T.marksUnreadable(next.marksError.path) : "";
+  for (const el of $report.querySelectorAll(".is-changed, [data-v]")) {
+    el.classList.remove("is-changed");
+    delete el.dataset.v;
+    delete el.dataset.c;
   }
-  return counts;
-}
-
-function markChanges(before) {
-  changed.length = 0;
-  changeIndex = 0;
-  const found = [];
-  for (const el of blocksNow()) {
-    const key = blockText(el);
-    const left = before.get(key) ?? 0;
-    if (left > 0) before.set(key, left - 1);
-    else found.push(el);
-  }
-  // A list item whose nested item changed has changed text too; mark only the innermost block
-  for (const el of found) {
-    if (found.some((other) => other !== el && el.contains(other))) continue;
+  const marks = next.marks ?? { list: [], versions: [] };
+  marksVersions = marks.versions;
+  changed = [];
+  for (const { b, v } of marks.list) {
+    const el = $report.querySelector(`[data-b="${b}"]`);
+    if (!el) continue;
     el.classList.add("is-changed");
+    el.dataset.v = String(v);
+    el.dataset.c = String(colorOf(v));
+    // The number is drawn by CSS from data-v, so it is not in the report's text. A row draws it in its first cell
+    const cell = el.tagName === "TR" ? el.cells[0] : null;
+    if (cell) cell.dataset.v = String(v);
     changed.push(el);
   }
-  $jump.hidden = changed.length === 0;
-  if (changed.length > 0) $jump.textContent = T.changes(changed.length);
-  $reset.hidden = changed.length === 0;
+  changeIndex = 0;
+  $jump.textContent = T.changes(changed.length);
+  $legend.replaceChildren(
+    ...marks.versions
+      .filter((ver) => ver.count > 0)
+      .map((ver) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "legend-chip text-button";
+        chip.dataset.c = String(colorOf(ver.n));
+        chip.dataset.v = String(ver.n);
+        const swatch = document.createElement("span");
+        swatch.className = "legend-swatch";
+        swatch.textContent = String(ver.n);
+        chip.append(swatch, T.versionLegend(ver.n, versionTime(ver.at), ver.count));
+        chip.title = T.versionJump;
+        return chip;
+      }),
+  );
+  $marksRow.hidden = changed.length === 0;
 }
 
-// The marks live only in the page; nothing that cannot come back, so no question
-$reset.addEventListener("click", () => {
-  for (const el of changed) el.classList.remove("is-changed");
-  changed.length = 0;
-  changeIndex = 0;
-  $jump.hidden = true;
-  $reset.hidden = true;
-  flashStatus(T.marksCleared);
+// Each press goes to the next mark, in the order of the report
+function jumpToMark(list) {
+  if (list.length === 0) return;
+  list[changeIndex % list.length].scrollIntoView({ block: "center" });
+  changeIndex += 1;
+}
+
+$jump.addEventListener("click", () => jumpToMark(changed));
+$legend.addEventListener("click", (event) => {
+  const chip = event.target.closest(".legend-chip");
+  if (!chip) return;
+  jumpToMark(changed.filter((el) => el.dataset.v === chip.dataset.v));
 });
 
-$jump.addEventListener("click", () => {
-  if (changed.length === 0) return;
-  changed[changeIndex % changed.length].scrollIntoView({ block: "center" });
-  changeIndex += 1;
+// Only here does the seen version move forward. Nothing is asked: the marks cannot come back, but the report itself is
+// not touched, and the window says what happened
+$reset.addEventListener("click", async () => {
+  $reset.disabled = true;
+  try {
+    const result = await window.__reportboardClearMarks(shownStamp);
+    if (!result.ok) {
+      if (result.error === "unreadable") setMarks({ marks: null, marksError: { path: result.path }, marksVersion: shownMarksVersion });
+      flashStatus(result.error === "changed" ? T.marksClearChanged : result.error === "unreadable" ? T.marksUnreadable(result.path) : T.marksClearFailed(result.error));
+      return;
+    }
+    setMarks(result);
+    flashStatus(T.marksCleared);
+  } catch (error) {
+    flashStatus(T.marksClearFailed(error?.message ?? String(error)));
+  } finally {
+    $reset.disabled = false;
+  }
 });
 
 // ---------------- Polling ----------------
@@ -1711,7 +1809,7 @@ function cardInView() {
 async function poll() {
   let stall = null;
   try {
-    const asked = window.__reportboardPoll(shownStamp, shownCommentsVersion);
+    const asked = window.__reportboardPoll(shownStamp, shownCommentsVersion, shownMarksVersion);
     const result = await Promise.race([
       asked,
       new Promise((_, reject) => {
@@ -1734,12 +1832,14 @@ async function poll() {
       shownCommentsVersion = result.comments.commentsVersion;
       setComments(result.comments);
     }
+    if (result.marks) setMarks(result.marks);
     if (result.missing) setStatus(T.missing, "warn");
     else if (result.renderError) failedToRender(result.renderError);
     else if (result.report) {
-      const before = failedBefore ?? { texts: blockTexts(), y: window.scrollY, card: cardInView() };
+      const before = failedBefore ?? { y: window.scrollY, card: cardInView() };
       try {
         render(result.report, { keepOpen: openRowKeys() });
+        setMarks(result.report);
         setComments(result.report);
       } catch (error) {
         failedBefore = before;
@@ -1758,7 +1858,6 @@ async function poll() {
         const shift = card ? card.getBoundingClientRect().top - before.card.top : 0;
         if (Math.abs(shift) > 1) window.scrollBy(0, shift);
       }
-      markChanges(before.texts);
       flashStatus(T.reloaded(timeOf(Date.now())));
     } else if ($status.classList.contains("is-warn")) setStatus("");
   } catch (error) {
@@ -1775,6 +1874,7 @@ let loadError = null;
     const report = await window.__reportboardLoad(rid);
     if (report.error) throw new Error(report.error);
     render(report, { keepOpen: new Set() });
+    setMarks(report);
     setComments(report);
     shownStamp = report.stamp;
     shownCommentsVersion = report.commentsVersion;
