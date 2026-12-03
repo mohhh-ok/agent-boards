@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { Window } from "happy-dom";
+import { type HTMLTextAreaElement, Window } from "happy-dom";
 import { createReportWindow } from "../reportboard.ts";
 import { commentsPath } from "../lib/comments.ts";
 
@@ -102,7 +102,7 @@ function select(page: Page, selector: string, quote: string, endSelector?: strin
 async function addComment(page: Page, body: string) {
   const { document, window } = page;
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
-  const box = document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement;
+  const box = document.querySelector('.comment-card[data-key="draft"] textarea') as HTMLTextAreaElement;
   expect(box).not.toBeNull();
   box.value = body;
   box.dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -173,7 +173,7 @@ describe("commenting on the report", () => {
     const { document, window } = page;
     select(page, "#report p", "two parts");
     document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
-    const box = () => document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement | null;
+    const box = () => document.querySelector('.comment-card[data-key="draft"] textarea') as HTMLTextAreaElement | null;
     box()!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
     expect(box()).not.toBeNull();
     box()!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -187,7 +187,7 @@ describe("commenting on the report", () => {
     select(page, "#report p", "two parts");
     await addComment(page, "First");
     (document.querySelector(".comment-body") as unknown as HTMLElement).click();
-    const box = document.querySelector("#comment-cards textarea") as unknown as HTMLTextAreaElement;
+    const box = document.querySelector("#comment-cards textarea") as HTMLTextAreaElement;
     box.value = "Second";
     box.dispatchEvent(new window.Event("input", { bubbles: true }));
     box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -312,7 +312,7 @@ describe("sending to the AI", () => {
   async function send(page: Page, note: string) {
     const { document, window } = page;
     (document.getElementById("send-open") as unknown as HTMLElement).click();
-    const box = document.getElementById("send-note") as unknown as HTMLTextAreaElement;
+    const box = document.getElementById("send-note") as HTMLTextAreaElement;
     box.value = note;
     box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   }
@@ -345,7 +345,7 @@ describe("sending to the AI", () => {
     const { document, window } = page;
     select(page, "#report p", "two parts");
     document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
-    const box = document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement;
+    const box = document.querySelector('.comment-card[data-key="draft"] textarea') as HTMLTextAreaElement;
     box.value = "Not saved yet";
     box.dispatchEvent(new window.Event("input", { bubbles: true }));
     await send(page, "");
@@ -470,12 +470,12 @@ describe("what the user wrote is not lost", () => {
     writeFileSync(page.home, "not a directory");
     select(page, "#report p", "two parts");
     document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
-    const box = document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement;
+    const box = document.querySelector('.comment-card[data-key="draft"] textarea') as HTMLTextAreaElement;
     box.value = "Do not lose me";
     box.dispatchEvent(new window.Event("input", { bubbles: true }));
     box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await until(() => (document.querySelector('.comment-card[data-key="draft"] .form-error')?.textContent ?? "") !== "", "the error");
-    expect((document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement).value).toBe("Do not lose me");
+    expect((document.querySelector('.comment-card[data-key="draft"] textarea') as HTMLTextAreaElement).value).toBe("Do not lose me");
     expect(document.querySelector('.comment-card[data-key="draft"] .form-error')?.textContent).toStartWith("Could not save");
     rmSync(page.home, { force: true });
   });
