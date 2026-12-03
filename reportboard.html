@@ -326,8 +326,14 @@
   }
   .notice:not([hidden]) ~ .notice { margin-top: 0; }
   .notice[hidden] { display: none; }
-  /* A next step, not a fault */
-  .notice.is-info { background: var(--page); color: var(--text); }
+  /* A next step, not a fault. It comes and goes while the user reads, so it lies over the top of the report instead of
+     pushing it down: the report never moves under the reader */
+  .notice.is-info {
+    position: absolute; top: 100%; left: 0; right: 0; margin: 0;
+    background: var(--page); color: var(--text);
+    border-bottom: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  }
+  .send-panel { z-index: 1; }
   .notice.is-info.is-fresh { background: var(--changed); font-weight: 600; }
   .send-panel textarea:disabled { opacity: 0.5; }
   .notice-action { font-weight: 600; white-space: nowrap; }
@@ -523,7 +529,7 @@ const STRINGS = {
     waiting: "AI は受け取れる状態です。送るとすぐ届きます。答えは AI とのチャットに出ます",
     notWaiting: "AI はいまこの画面を見ていません。送ったコメントは残り、AI が見に来たら届きます",
     sentWaiting: (time) => `AI に送りました ${time}`,
-    justSent: (n, fresh, stuck) => `${n === 0 ? "一言を" : fresh === n ? `コメント ${n} 件を` : `新しいコメント ${fresh} 件（前に送った ${n - fresh} 件と合わせて ${n} 件）を`} AI に送りました。${stuck ? "AI はまだ見ていないので、AI とのチャットで「レポートのコメントを見て」と伝えてください。" : ""}答えと、レポートのどこを直したかは、AI とのチャットに出ます`,
+    justSent: (n, fresh, stuck) => `${n === 0 ? "一言を" : fresh === n ? `コメント ${n} 件を` : fresh === 0 ? `前に送ったコメント ${n} 件を、もう一度` : `新しいコメント ${fresh} 件（前に送った ${n - fresh} 件と合わせて ${n} 件）を`} AI に送りました。${stuck ? "AI はまだ見ていないので、AI とのチャットで「レポートのコメントを見て」と伝えてください。" : ""}答えと、レポートのどこを直したかは、AI とのチャットに出ます`,
     sentNotWaiting: "送ったコメントは、AI がまだ見ていません。AI とのチャットで「レポートのコメントを見て」と伝えてください",
     received: (time) => `AI が受け取りました ${time}`,
     sendFailed: (e) => `送れませんでした: ${e}`,
@@ -591,7 +597,7 @@ const STRINGS = {
     waiting: "The AI is ready. What you send reaches it right away. Its answer comes in your chat with the AI",
     notWaiting: "The AI is not looking at this screen now. Your comments are kept until it looks",
     sentWaiting: (time) => `Sent to the AI at ${time}`,
-    justSent: (n, fresh, stuck) => `Sent ${n === 0 ? "your note" : fresh === n ? `${n} comment${n === 1 ? "" : "s"}` : `${fresh} new comment${fresh === 1 ? "" : "s"} (${n} with the ${n - fresh} sent before)`} to the AI. ${stuck ? "It has not looked yet: tell it \"check the report's comments\" in your chat. " : ""}Its answer, and what it changed in the report, come in your chat with the AI`,
+    justSent: (n, fresh, stuck) => `Sent ${n === 0 ? "your note" : fresh === n ? `${n} comment${n === 1 ? "" : "s"}` : fresh === 0 ? `again the ${n} comment${n === 1 ? "" : "s"} sent before` : `${fresh} new comment${fresh === 1 ? "" : "s"} (${n} with the ${n - fresh} sent before)`} to the AI. ${stuck ? "It has not looked yet: tell it \"check the report's comments\" in your chat. " : ""}Its answer, and what it changed in the report, come in your chat with the AI`,
     sentNotWaiting: "The AI has not looked at what you sent yet. Tell it \"check the report's comments\" in your chat",
     received: (time) => `The AI took it at ${time}`,
     sendFailed: (e) => `Could not send: ${e}`,
@@ -774,11 +780,16 @@ new ResizeObserver(() => {
   updateCurrentSection();
   layoutCards();
 }).observe(document.body);
-// The bar grows with the notices under it and wraps in a narrow window; what sticks or scrolls under it follows
+// The bar wraps in a narrow window, and the line about the last send lies under it; what sticks or scrolls under them
+// follows (the contents, the list of comments, jumps to a heading). The report itself is not moved
 const $topbar = document.querySelector(".topbar");
-new ResizeObserver(() => {
-  document.documentElement.style.setProperty("--bar-h", `${$topbar.offsetHeight}px`);
-}).observe($topbar);
+const $deliveryNotice = document.getElementById("delivery-notice");
+const barObserver = new ResizeObserver(() => {
+  const notice = $deliveryNotice.hidden ? 0 : $deliveryNotice.offsetHeight;
+  document.documentElement.style.setProperty("--bar-h", `${$topbar.offsetHeight + notice}px`);
+});
+barObserver.observe($topbar);
+barObserver.observe($deliveryNotice);
 let resizeTimer = null;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
@@ -865,7 +876,24 @@ function readableQuote(start, end) {
 }
 
 // Wrap the text of each placed comment in <mark>. Overlapping comments share a mark (data-comments lists them)
+// The marks last painted, and on which rendering of the report (its first element is new after each rendering)
+let painted = { sig: "", first: null };
 function paintMarks() {
+  // Taking the marks off reflows the text: a line can get shorter for a moment, and at the end of the page the browser
+  // then scrolls up. A send or a poll that leaves the marks as they are must not touch them; when they do change, the
+  // scroll position is put back
+  const sig = JSON.stringify(comments.filter((c) => !c.lost).map((c) => [c.id, c.start, c.end]));
+  if (sig === painted.sig && $report.firstElementChild === painted.first) {
+    showActive();
+    return;
+  }
+  const scrollY = window.scrollY;
+  repaintMarks();
+  painted = { sig, first: $report.firstElementChild };
+  if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
+}
+
+function repaintMarks() {
   for (const mark of [...$report.querySelectorAll("mark.comment-mark")]) {
     const parent = mark.parentNode;
     mark.replaceWith(...mark.childNodes);

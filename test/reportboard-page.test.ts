@@ -366,6 +366,79 @@ describe("sending to the AI", () => {
     expect(sent(page).at(-1).comments[0].line).toBe(18);
   });
 
+  // What each card says about sending, by its comment
+  const sendMarks = (page: Page) =>
+    Object.fromEntries([...page.document.querySelectorAll("#comment-cards .comment-card")].map((c) => [c.querySelector(".comment-body")?.textContent, c.querySelector(".comment-sent")?.textContent?.includes("(the latest send)") ? "latest" : c.querySelector(".comment-sent.is-sent") ? "sent" : "not sent"]));
+
+  async function sendAndWait(page: Page) {
+    const before = sent(page).length;
+    // Two sends never share a time
+    await Bun.sleep(5);
+    await send(page, "");
+    await until(() => sent(page).length === before + 1 && page.document.getElementById("send-panel")?.hasAttribute("hidden") === true, "the send");
+  }
+
+  test("two comments added after a send: both are marked as the latest send", async () => {
+    const page = await openPage(REPORT);
+    select(page, "#report td", "Screens");
+    await addComment(page, "First");
+    await sendAndWait(page);
+    expect(sendMarks(page)).toEqual({ First: "sent" });
+    select(page, "#report p", "two parts");
+    await addComment(page, "Second");
+    select(page, "#report .ledger-name", "Camera check");
+    await addComment(page, "Third");
+    await sendAndWait(page);
+    expect(sendMarks(page)).toEqual({ First: "sent", Second: "latest", Third: "latest" });
+    expect(sent(page).find((m: { comments: unknown[] }) => m.comments.length === 3).comments.map((c: { comment: string; sentBefore: boolean }) => [c.comment, c.sentBefore])).toEqual([["Second", false], ["Third", false], ["First", true]]);
+  });
+
+  test("the line after a send counts the new comments apart from those sent before", async () => {
+    const page = await openPage(REPORT);
+    const notice = () => page.document.getElementById("delivery-notice")?.textContent ?? "";
+    select(page, "#report td", "Screens");
+    await addComment(page, "First");
+    await sendAndWait(page);
+    expect(notice()).toStartWith("Sent 1 comment to the AI.");
+    select(page, "#report p", "two parts");
+    await addComment(page, "Second");
+    await sendAndWait(page);
+    expect(notice()).toStartWith("Sent 1 new comment (2 with the 1 sent before) to the AI.");
+    await sendAndWait(page);
+    expect(notice()).toStartWith("Sent again the 2 comments sent before to the AI.");
+  });
+
+  test("a comment changed after a send is the latest one when sent again", async () => {
+    const page = await openPage(REPORT);
+    select(page, "#report td", "Screens");
+    await addComment(page, "First");
+    select(page, "#report p", "two parts");
+    await addComment(page, "Second");
+    await sendAndWait(page);
+    expect(sendMarks(page)).toEqual({ First: "sent", Second: "sent" });
+    const id = (page.document.querySelector("#comment-cards .comment-card:last-child") as unknown as HTMLElement).dataset.id as string;
+    expect(page.api.comment({ op: "edit", id, body: "First, changed" })).toMatchObject({ ok: true });
+    await until(() => cards(page).includes("First, changed"), "the change to show");
+    expect(sendMarks(page)).toEqual({ "First, changed": "not sent", Second: "sent" });
+    await sendAndWait(page);
+    expect(sendMarks(page)).toEqual({ "First, changed": "latest", Second: "sent" });
+  });
+
+  test("a comment added in another window before the send is the latest one", async () => {
+    const page = await openPage(REPORT);
+    select(page, "#report td", "Screens");
+    await addComment(page, "First");
+    await sendAndWait(page);
+    // The same report in a window with another name
+    const other = createReportWindow({ target: `${page.target}-other`, home: page.home });
+    const shown = other.open(page.path) as { text: string; stamp: { mtimeMs: number; size: number } };
+    const start = shown.text.indexOf("two parts");
+    const selection = { start, end: start + 9, quote: "two parts", prefix: shown.text.slice(Math.max(0, start - 32), start), suffix: shown.text.slice(start + 9, start + 41) };
+    expect(other.comment({ op: "add", selection, body: "From the other window", shown: shown.stamp })).toMatchObject({ ok: true });
+    await sendAndWait(page);
+    expect(sendMarks(page)).toEqual({ First: "sent", "From the other window": "latest" });
+  });
+
   test("nothing to send: no comment and no note", async () => {
     const page = await openPage(REPORT);
     await send(page, "");
