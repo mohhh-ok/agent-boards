@@ -34,7 +34,7 @@ import { installEditMenu } from "./editMenu.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
 import { readComments, UnreadableComments } from "./lib/comments.ts";
 import { commentsPath, sameStamp, stampOf, type DiskStamp } from "./lib/files.ts";
-import { changeBlocks, clearMarks, marksVersion, recordMarks, UnreadableMarks, type ChangeBlocks } from "./lib/changeMarks.ts";
+import { changeBlocks, clearMarks, MarksMoved, marksVersion, readMark, recordMarks, UnreadableMarks, type ChangeBlocks } from "./lib/changeMarks.ts";
 import { checkedTextFile, createCliErrors, fatal } from "./lib/cli.ts";
 import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, removeLostComments, SelectionGone, type Selection } from "./lib/reportComments.ts";
 
@@ -341,6 +341,21 @@ export function createReportWindow(config: { target: string | null; home: string
     }
   }
 
+  // "Read" on one mark: only that block's mark goes, and only when the page shows the last rendering
+  function readChangeMark(b: number, shown: DiskStamp) {
+    if (currentPath === null || shownBlocks === null) return { ok: false, error: "not loaded" };
+    if (!sameStamp(shownBlocks.stamp, shown) || !Number.isInteger(b) || b < 0 || b >= shownBlocks.blocks.hashes.length) return { ok: false, error: "changed" };
+    try {
+      const version = marksVersion(home, currentPath);
+      const marks = readMark({ home, reportPath: currentPath, blocks: shownBlocks.blocks, b });
+      return { ok: true, marks, marksError: null, marksVersion: version };
+    } catch (error) {
+      if (error instanceof MarksMoved) return { ok: false, error: "changed" };
+      if (error instanceof UnreadableMarks) return { ok: false, error: "unreadable", path: error.path };
+      return { ok: false, error: (error as Error).message };
+    }
+  }
+
   // Errors are returned, so the page can keep what the user wrote
   function comment(request: CommentRequest) {
     if (currentPath === null || shownIndex === null) return { ok: false, error: "not loaded" };
@@ -394,7 +409,7 @@ export function createReportWindow(config: { target: string | null; home: string
     }
   }
 
-  return { open, poll, comment, send, clearChangeMarks, currentPath: () => currentPath };
+  return { open, poll, comment, send, clearChangeMarks, readChangeMark, currentPath: () => currentPath };
 }
 
 function runWindow(config: WindowConfig) {
@@ -442,6 +457,7 @@ function runWindow(config: WindowConfig) {
   webview.bind("__reportboardComment", (request: CommentRequest) => report.comment(request));
   webview.bind("__reportboardSendComments", (payload: { instruction: string }) => report.send(payload));
   webview.bind("__reportboardClearMarks", (shown: DiskStamp) => report.clearChangeMarks(shown));
+  webview.bind("__reportboardReadMark", (b: number, shown: DiskStamp) => report.readChangeMark(b, shown));
 
   // The page reports here what went wrong on its side, so it reaches the window's log
   webview.bind("__reportboardLog", (text: string) => {

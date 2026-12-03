@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changeBlocks, clearMarks, marksPath, recordMarks, UnreadableMarks } from "../lib/changeMarks.ts";
+import { changeBlocks, clearMarks, MarksMoved, marksPath, readMark, recordMarks, UnreadableMarks } from "../lib/changeMarks.ts";
 import { renderReport } from "../lib/report.ts";
 
 // The change marks stay until the user clears them, numbered and coloured by rewrite (docs/design.md "印は使う人が消すまで残す")
@@ -144,5 +144,54 @@ describe("marks stay until cleared", () => {
     show(ctx, B);
     const other = { home: ctx.home, reportPath: `${ctx.reportPath}.other.md` };
     expect(show(other, B).view.list).toEqual([]);
+  });
+});
+
+describe("Read on one mark", () => {
+  const A4 = "# R\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n";
+  const V1 = "# R\n\nOne v1.\n\nTwo v1.\n\nThree.\n\nFour.\n";
+  const V2 = "# R\n\nOne v1.\n\nTwo v1.\n\nThree v2.\n\nFour.\n";
+  const blockOf = (shown: ReturnType<typeof show>, text: string) => shown.view.list[shown.marked.findIndex((m) => m.startsWith(text))].b;
+
+  test("only that mark goes; the rest and the numbers stay, also after opening again", () => {
+    const ctx = setup();
+    show(ctx, A4);
+    show(ctx, V1);
+    const v2 = show(ctx, V2);
+    expect(v2.marked).toEqual(["One v1.:1", "Two v1.:1", "Three v2.:2"]);
+    const after = readMark({ ...ctx, blocks: v2.blocks, b: blockOf(v2, "One v1.") });
+    expect(markedTexts(V2, after)).toEqual(["Two v1.:1", "Three v2.:2"]);
+    expect(show(ctx, V2, clock).marked).toEqual(["Two v1.:1", "Three v2.:2"]);
+  });
+
+  test("a version with no mark left has no count; the next rewrite of the read block is a new version", () => {
+    const ctx = setup();
+    show(ctx, A4);
+    show(ctx, V1);
+    const v2 = show(ctx, V2);
+    const after = readMark({ ...ctx, blocks: v2.blocks, b: blockOf(v2, "Three v2.") });
+    expect(after.versions.map((v) => [v.n, v.count])).toEqual([[1, 2], [2, 0]]);
+    // Another block rewritten: the read block stays unmarked
+    expect(show(ctx, V2.replace("Four.", "Four v3.")).marked).toEqual(["One v1.:1", "Two v1.:1", "Four v3.:3"]);
+    // The read block rewritten again: version 4
+    expect(show(ctx, V2.replace("Four.", "Four v3.").replace("Three v2.", "Three v4.")).marked).toEqual(["One v1.:1", "Two v1.:1", "Three v4.:4", "Four v3.:3"]);
+  });
+
+  test("a list item marked because of its nested item is read with it", () => {
+    const ctx = setup();
+    const L = "# R\n\n- Outer\n  - Inner\n";
+    show(ctx, L);
+    const changed = show(ctx, L.replace("Inner", "Inner changed"));
+    expect(changed.marked).toEqual(["Inner changed:1"]);
+    const after = readMark({ ...ctx, blocks: changed.blocks, b: changed.view.list[0].b });
+    expect(after.list).toEqual([]);
+  });
+
+  test("a rendering older than the latest version is refused", () => {
+    const ctx = setup();
+    show(ctx, A4);
+    const v1 = show(ctx, V1);
+    show(ctx, V2);
+    expect(() => readMark({ ...ctx, blocks: v1.blocks, b: v1.view.list[0].b })).toThrow(MarksMoved);
   });
 });

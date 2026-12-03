@@ -215,6 +215,37 @@ export function clearMarks(params: { home: string; reportPath: string; blocks: C
   });
 }
 
+export class MarksMoved extends Error {}
+
+// "Read" on one mark: block b's text is added to the seen version, and so is the text of each block around it that
+// was marked only because b changed inside it. The other marks and the version numbers stay. Throws MarksMoved when the
+// window's rendering is not the latest version recorded (the page is about to get a newer one)
+export function readMark(params: { home: string; reportPath: string; blocks: ChangeBlocks; b: number }): MarksView {
+  const { home, reportPath, blocks, b } = params;
+  const path = marksPath(home, reportPath);
+  return withLock(path, () => {
+    const data = readMarks(path);
+    if (data === null || data.latest === null || !sameBlocks(data.latest.blocks, blocks.hashes)) throw new MarksMoved();
+    const version = versionsOf(blocks.hashes, data, 0);
+    const seen = [...data.seen];
+    const read = (i: number) => {
+      if (version[i] === 0) return;
+      seen.push(blocks.hashes[i]);
+      version[i] = 0;
+    };
+    read(b);
+    const inside = (i: number, outer: number) => {
+      for (let p = blocks.parent[i]; p !== -1; p = blocks.parent[p]) if (p === outer) return true;
+      return false;
+    };
+    for (let p = blocks.parent[b]; p !== -1; p = blocks.parent[p]) {
+      if (!version.some((v, i) => v > 0 && inside(i, p))) read(p);
+    }
+    writeMarks(path, { ...data, file: reportPath, seen, latest: { ...data.latest, blocks: blocks.hashes, version } });
+    return view(blocks, version, data.versions);
+  });
+}
+
 function writeMarks(path: string, data: MarksFile): void {
   writeFileAtomic(path, JSON.stringify(data) + "\n");
 }

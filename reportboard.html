@@ -107,6 +107,19 @@
     user-select: none; -webkit-user-select: none;
   }
   @media (prefers-color-scheme: dark) { .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before { color: #10131a; } }
+  /* "Read" at the top right of a marked block, in room kept free for it so it never covers the text */
+  .report .is-changed:not(tr), .report tr.is-changed > td:last-child { padding-right: 5.5em; }
+  .report tr.is-changed > td:last-child { position: relative; }
+  .report .mark-read {
+    position: absolute; top: 0.2em; right: 4px;
+    font: inherit; font-size: 12px; font-weight: 600; line-height: 1.5;
+    color: var(--v); background: var(--page); border: 1px solid var(--v); border-radius: 3px;
+    padding: 0 7px; cursor: pointer;
+    user-select: none; -webkit-user-select: none;
+  }
+  .report .mark-read::after { content: attr(aria-label); }
+  .report .mark-read:hover { color: var(--page); background: var(--v); }
+  .report .mark-read:disabled { opacity: 0.5; cursor: default; }
   /* The second row of the bar, while there are marks: where they are, what each colour is, and the clear button */
   .marks-row {
     flex: 1 0 100%; order: 98;
@@ -546,6 +559,8 @@ const STRINGS = {
     marksUnreadable: (path) => `変わった所の記録を読めません。上書きしないので、中身を確かめてください: ${path}`,
     versionLegend: (n, time, count) => `版 ${n}　${time} · ${count} か所`,
     versionJump: "この版で変わった所を順に見る",
+    markRead: "読んだ",
+    markReadHint: "この印だけ消します。ほかの印は残ります",
     more: "続きを読む",
     less: "閉じる",
     close: "閉じる",
@@ -619,6 +634,8 @@ const STRINGS = {
     marksUnreadable: (path) => `The change marks file cannot be read. It is left as it is; check its contents: ${path}`,
     versionLegend: (n, time, count) => `Version ${n}  ${time} · ${count} change${count === 1 ? "" : "s"}`,
     versionJump: "Go through what changed in this version",
+    markRead: "Read",
+    markReadHint: "Clears this mark only. The other marks stay",
     more: "Read more",
     less: "Show less",
     close: "Close",
@@ -1703,6 +1720,7 @@ function setMarks(next) {
     delete el.dataset.v;
     delete el.dataset.c;
   }
+  for (const button of $report.querySelectorAll(".mark-read")) button.remove();
   const marks = next.marks ?? { list: [], versions: [] };
   marksVersions = marks.versions;
   changed = [];
@@ -1715,6 +1733,15 @@ function setMarks(next) {
     // The number is drawn by CSS from data-v, so it is not in the report's text. A row draws it in its first cell
     const cell = el.tagName === "TR" ? el.cells[0] : null;
     if (cell) cell.dataset.v = String(v);
+    // "Read": its label is drawn by CSS from aria-label, so the button adds no text to the block
+    const read = document.createElement("button");
+    read.type = "button";
+    read.className = "mark-read";
+    read.dataset.ui = "";
+    read.dataset.read = String(b);
+    read.setAttribute("aria-label", T.markRead);
+    read.title = T.markReadHint;
+    (el.tagName === "TR" ? el.cells[el.cells.length - 1] : el)?.append(read);
     changed.push(el);
   }
   changeIndex = 0;
@@ -1753,7 +1780,26 @@ $legend.addEventListener("click", (event) => {
   jumpToMark(changed.filter((el) => el.dataset.v === chip.dataset.v));
 });
 
-// Only here does the seen version move forward. Nothing is asked: the marks cannot come back, but the report itself is
+$report.addEventListener("click", async (event) => {
+  const button = event.target.closest?.(".mark-read");
+  if (!button) return;
+  event.stopPropagation();
+  button.disabled = true;
+  try {
+    const result = await window.__reportboardReadMark(Number(button.dataset.read), shownStamp);
+    if (!result.ok) {
+      flashStatus(result.error === "changed" ? T.marksClearChanged : result.error === "unreadable" ? T.marksUnreadable(result.path) : T.marksClearFailed(result.error));
+      return;
+    }
+    setMarks(result);
+  } catch (error) {
+    flashStatus(T.marksClearFailed(error?.message ?? String(error)));
+  } finally {
+    button.disabled = false;
+  }
+}, true);
+
+// With "Read" on each mark, the seen version moves forward only there and here. Nothing is asked: the marks cannot come back, but the report itself is
 // not touched, and the window says what happened
 $reset.addEventListener("click", async () => {
   $reset.disabled = true;

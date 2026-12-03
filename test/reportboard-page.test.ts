@@ -12,7 +12,7 @@ import { pageWithScripts } from "../scripts/inline-scripts.ts";
 // row counts as clipped and cards are not placed by height
 const PAGE = pageWithScripts("reportboard.html");
 const STUBS = `<script>
-for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
+for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardReadMark", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
   window[name] = async (...args) => JSON.parse(JSON.stringify(window.__api[name](...args) ?? null));
 }
 </script>`;
@@ -65,6 +65,7 @@ async function openPage(md: string, options: { target?: string | null; same?: { 
     __reportboardComment: (request) => api.comment(request),
     __reportboardSendComments: (payload) => api.send(payload),
     __reportboardClearMarks: (shown) => api.clearChangeMarks(shown),
+    __reportboardReadMark: (b, shown) => api.readChangeMark(b, shown),
     __reportboardLog: (text) => {
       logs.push(text);
       return null;
@@ -425,6 +426,19 @@ describe("the change marks stay until the user clears them", () => {
     rewrite(page.path, C);
     await until(() => marks(page).length === 1, "the next rewrite");
     expect(marks(page)).toEqual(["1:0"]);
+  });
+
+  test("Read clears that mark only, in every window on the report, and adds no text to the block", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, C);
+    await until(() => marks(page).length === 2, "two marks");
+    const other = await openPage(C, { same: { path: page.path, home: page.home } });
+    const first = page.document.querySelector("#report .is-changed") as unknown as HTMLElement;
+    expect(first.textContent).toBe("Alpha changed.");
+    (first.querySelector(".mark-read") as unknown as HTMLButtonElement).click();
+    await until(() => marks(page).length === 1, "the read mark to go");
+    expect(page.document.querySelector("#report .is-changed")?.textContent).toBe("Beta changed.");
+    await until(() => marks(other).length === 1, "the other window to follow");
   });
 
   test("the version tags are not part of the report's text: a comment on a marked block keeps its quote", async () => {
