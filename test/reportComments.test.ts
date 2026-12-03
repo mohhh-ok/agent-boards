@@ -121,6 +121,15 @@ describe("keeping comments", () => {
     expect(existsSync(commentsPath(home, reportPath))).toBe(false);
   });
 
+  test("a comment sent again keeps the time it was first sent", () => {
+    comment(REPORT, "two parts", "x");
+    const index = indexOf(REPORT);
+    markSent({ home, reportPath, target: "estimate", sendId: "s1", at: "2026-12-03T00:00:00.000Z", updated: commentsToSend({ home, reportPath, index, target: "estimate" }).updated });
+    markSent({ home, reportPath, target: "estimate", sendId: "s2", at: "2026-12-03T01:00:00.000Z", updated: commentsToSend({ home, reportPath, index, target: "estimate" }).updated });
+    expect(placed(REPORT)[0].sentAt).toBe("2026-12-03T00:00:00.000Z");
+    expect(readComments(home, reportPath).sends.estimate.id).toBe("s2");
+  });
+
   test("changing the text takes the send marks off", () => {
     const id = comment(REPORT, "two parts", "x");
     const index = indexOf(REPORT);

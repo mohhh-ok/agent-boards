@@ -231,7 +231,8 @@ export function commentsToSend(params: { home: string; reportPath: string; index
 export function markSent(params: { home: string; reportPath: string; target: string; sendId: string; at: string; updated: Map<string, string> }): void {
   changeComments(params.home, params.reportPath, (data) => {
     for (const comment of data.comments) {
-      if (params.updated.get(comment.id) === comment.updated) comment.sentTo[params.target] = params.at;
+      // A comment sent before keeps its first time, so the user can tell what this send added
+      if (params.updated.get(comment.id) === comment.updated) comment.sentTo[params.target] ??= params.at;
     }
     data.sends[params.target] = { id: params.sendId, at: params.at };
   });
