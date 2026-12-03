@@ -521,16 +521,34 @@ describe("the change marks stay until the user clears them", () => {
     expect(page.document.querySelector("#report .is-changed")?.textContent).toBe("Beta changed.");
   });
 
-  test("the earlier text of a table row has its cells apart; a new rewrite closes the bubble", async () => {
-    const T = "# R\n\n| Item | Days |\n| --- | --- |\n| Build | 30 |\n";
+  test("the earlier text of a table row is a row under the table's column heads, the changed cell marked; a new rewrite closes the bubble", async () => {
+    const T = "# R\n\n| Item | Days | Note |\n| --- | --- | --- |\n| Build | 30 | |\n";
     const page = await openPage(T);
     rewrite(page.path, T.replace("30", "34"));
     await until(() => marks(page).length === 1, "the row's mark");
     const flag = page.document.querySelector("#report tr.is-changed td:first-child .mark-flag") as unknown as HTMLButtonElement;
     flag.click();
-    expect(prevText(page).textContent).toBe("Version 1Before:Build │ 30");
+    const cells = (selector: string) => [...prevText(page).querySelectorAll(selector)].map((el) => el.textContent);
+    expect(cells(".prev-text-row th")).toEqual(["Item", "Days", "Note"]);
+    expect(cells(".prev-text-row td")).toEqual(["Build", "30", ""]);
+    expect(cells(".prev-gone")).toEqual(["30"]);
     rewrite(page.path, T.replace("30", "35"));
     await until(() => prevText(page).hidden, "the bubble to close");
+  });
+
+  test("what is gone from the earlier text is marked, unless most of it changed; the close button closes it", async () => {
+    const P = "# R\n\nThe list loads 60 photos at a time and more when you scroll to the end.\n\nShort one.\n";
+    const page = await openPage(P);
+    rewrite(page.path, P.replace("60 photos", "100 photos").replace("Short one.", "Entirely different words here."));
+    await until(() => marks(page).length === 2, "two marks");
+    flagOf(page, "The list loads 100 photos at a time and more when you scroll to the end.").click();
+    expect([...prevText(page).querySelectorAll(".prev-gone")].map((el) => el.textContent)).toEqual(["60"]);
+    expect(prevText(page).querySelector(".prev-text-body")?.textContent).toBe("The list loads 60 photos at a time and more when you scroll to the end.");
+    flagOf(page, "Entirely different words here.").click();
+    expect(prevText(page).querySelectorAll(".prev-gone").length).toBe(0);
+    expect(prevText(page).querySelector(".prev-text-body")?.textContent).toBe("Short one.");
+    (prevText(page).querySelector(".prev-text-close") as unknown as HTMLButtonElement).click();
+    expect(prevText(page).hidden).toBe(true);
   });
 
   test("an open bubble stays when another window reads a different mark", async () => {

@@ -25,7 +25,8 @@ export type MarksFile = {
   latest: { mtimeMs: number; blocks: string[]; version: number[]; before?: Before } | null;
   versions: MarkVersion[];
 };
-export type MarkEntry = { b: number; v: number; before?: string | null };
+// now: the block's shown text, given with an earlier text so the page can show what changed in it
+export type MarkEntry = { b: number; v: number; before?: string | null; now?: string };
 export type MarksView = { list: MarkEntry[]; versions: (MarkVersion & { count: number })[] };
 
 export class UnreadableMarks extends Error {
@@ -124,9 +125,9 @@ function tidyShown(text: string): string {
         : line
         .split(CELL)
         .map((cell) => cell.trim())
-        .filter((cell, i, cells) => cell !== "" || (i > 0 && i < cells.length - 1))
-        .join(" │ ")
-        .trimEnd(),
+        // The last is what follows the last cell's end; an empty cell elsewhere keeps its column
+        .filter((cell, i, cells) => cell !== "" || i < cells.length - 1)
+        .join(" │ "),
     )
     .filter((line) => line.trim() !== "")
     .join("\n");
@@ -299,6 +300,12 @@ function beforesOf(hashes: string[], version: number[], data: MarksFile, dropRea
   return before;
 }
 
+function entryOf(b: number, v: number, before: Before, blocks: ChangeBlocks): MarkEntry {
+  if (!Object.hasOwn(before, String(b))) return { b, v };
+  const text = before[String(b)];
+  return text === null ? { b, v, before: null } : { b, v, before: text, now: blocks.texts[b] };
+}
+
 // Only the innermost changed block is marked: a list item whose nested item changed has changed text too
 function view(blocks: ChangeBlocks, version: number[], versions: MarkVersion[], before: Before = {}): MarksView {
   const hasChangedChild = new Set<number>();
@@ -306,7 +313,7 @@ function view(blocks: ChangeBlocks, version: number[], versions: MarkVersion[], 
     if (v > 0 && blocks.parent[i] !== -1) for (let p = blocks.parent[i]; p !== -1; p = blocks.parent[p]) hasChangedChild.add(p);
   });
   const list = version.flatMap((v, b): MarkEntry[] =>
-    v > 0 && !hasChangedChild.has(b) ? [Object.hasOwn(before, String(b)) ? { b, v, before: before[String(b)] } : { b, v }] : [],
+    v > 0 && !hasChangedChild.has(b) ? [entryOf(b, v, before, blocks)] : [],
   );
   return { list, versions: versions.map((ver) => ({ ...ver, count: list.filter((m) => m.v === ver.n).length })) };
 }

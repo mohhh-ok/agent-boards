@@ -111,23 +111,41 @@
   }
   .report .mark-flag::after { content: attr(data-v); }
   /* A larger place to press than the small flag */
-  .report .mark-flag::before { content: ""; position: absolute; inset: -4px; }
+  .report .mark-flag::before { content: ""; position: absolute; inset: -7px -6px; }
   .report .mark-flag[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--page), 0 0 0 3px var(--v); }
   @media (prefers-color-scheme: dark) { .report .mark-flag { color: #10131a; } }
-  /* The earlier text of a mark, under the block (or above it when there is no room), never over the block itself */
+  /* The earlier text of a mark, under the block (or above it when there is no room), never over the block itself.
+     The notch points at the block it belongs to */
   .prev-text {
     position: absolute; z-index: 9; box-sizing: border-box;
-    max-height: min(40vh, 18em); overflow: auto;
     padding: 8px 12px 10px; border: 1px solid var(--line); border-top: 3px solid var(--v); border-radius: 6px;
-    background: var(--page); color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+    background: var(--page); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(0, 0, 0, 0.04);
     font-size: 14px; line-height: 1.6;
   }
+  .prev-text::before {
+    content: ""; position: absolute; left: 14px; top: -10px;
+    border: 7px solid transparent; border-bottom-color: var(--v); border-top-width: 0;
+  }
+  .prev-text.is-above { border-top-width: 1px; border-bottom: 3px solid var(--v); }
+  .prev-text.is-above::before { top: auto; bottom: -10px; border-bottom-color: transparent; border-top: 7px solid var(--v); border-bottom-width: 0; }
   .prev-text[hidden] { display: none; }
+  .prev-text-scroll { max-height: min(40vh, 16em); overflow: auto; }
   .prev-text-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--sub); font-size: 12px; font-weight: 600; }
   .prev-text-version { padding: 0 6px; border-radius: 3px; background: var(--v); color: #fff; line-height: 18px; }
   @media (prefers-color-scheme: dark) { .prev-text-version { color: #10131a; } }
+  .prev-text-close {
+    margin-left: auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px;
+    background: transparent; color: var(--sub); font: inherit; font-size: 16px; line-height: 24px; cursor: pointer;
+  }
+  .prev-text-close::after { content: "×"; }
+  .prev-text-close:hover { background: var(--hover); color: var(--text); }
   .prev-text-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .prev-text-body.is-note { color: var(--sub); }
+  .prev-gone { text-decoration: line-through; text-decoration-color: #c43c3c; background: #fde2e2; color: inherit; border-radius: 2px; }
+  @media (prefers-color-scheme: dark) { .prev-gone { background: #4a1f22; text-decoration-color: #ff9090; } }
+  .prev-text-row { border-collapse: collapse; font-size: 13px; }
+  .prev-text-row th { color: var(--sub); font-weight: 600; text-align: left; padding: 0 16px 2px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .prev-text-row td { padding: 4px 16px 0 0; vertical-align: top; }
   /* "Read" at the top right of a marked block, in room kept free for it so it never covers the text */
   /* A table keeps the room until the report is shown again, so its numbers do not move when its last mark is read */
   .report :is(.is-changed, .has-undo):not(tr), .report table.keeps-mark-room :is(td, th):last-child { padding-right: 6em; }
@@ -603,6 +621,7 @@ const STRINGS = {
     prevTextLabel: "前:",
     prevTextAdded: "（新しく足された所）",
     prevTextUnknown: "前の文は記録されていません（印を消した後の書き換えから出ます）",
+    prevTextCloseHint: "閉じる（Esc）",
     more: "続きを読む",
     less: "閉じる",
     close: "閉じる",
@@ -689,6 +708,7 @@ const STRINGS = {
     prevTextLabel: "Before:",
     prevTextAdded: "(newly added)",
     prevTextUnknown: "The earlier text was not recorded (it shows for rewrites after the marks are cleared)",
+    prevTextCloseHint: "Close (Esc)",
     more: "Read more",
     less: "Show less",
     close: "Close",
@@ -1885,8 +1905,15 @@ function openPrevText(el, pinned) {
   const version = document.createElement("span");
   version.className = "prev-text-version";
   version.textContent = T.prevTextVersion(entry.v);
-  head.append(version, T.prevTextLabel);
-  const body = document.createElement("p");
+  const label = document.createElement("span");
+  label.textContent = T.prevTextLabel;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "prev-text-close";
+  close.setAttribute("aria-label", T.close);
+  close.title = T.prevTextCloseHint;
+  head.append(version, label, close);
+  let body = document.createElement("p");
   body.className = "prev-text-body";
   if (!Object.hasOwn(entry, "before")) {
     body.classList.add("is-note");
@@ -1894,8 +1921,12 @@ function openPrevText(el, pinned) {
   } else if (entry.before === null) {
     body.classList.add("is-note");
     body.textContent = T.prevTextAdded;
-  } else body.textContent = entry.before;
-  $prevText.replaceChildren(head, body);
+  } else if (el.tagName === "TR") body = prevRow(el, entry);
+  else body.append(...changedText(entry.before, entry.now ?? ""));
+  const scroll = document.createElement("div");
+  scroll.className = "prev-text-scroll";
+  scroll.append(body);
+  $prevText.replaceChildren(head, scroll);
   $prevText.dataset.c = el.dataset.c;
   $prevText.setAttribute("aria-label", T.prevTextVersion(entry.v));
   $prevText.hidden = false;
@@ -1903,6 +1934,92 @@ function openPrevText(el, pinned) {
   prevShownFor = el;
   prevPinned = pinned;
   el.querySelector(".mark-flag")?.setAttribute("aria-expanded", pinned ? "true" : "false");
+}
+
+// A table row's earlier text as a small table under the table's own column heads, each cell compared with the row's
+// cell now
+const CELL_SEP = " │ ";
+function prevRow(el, entry) {
+  const cells = entry.before.split(CELL_SEP);
+  const now = (entry.now ?? "").split(CELL_SEP);
+  const heads = [...(el.closest("table")?.querySelectorAll("thead th") ?? [])].map((th) => th.textContent.trim());
+  const table = document.createElement("table");
+  table.className = "prev-text-row";
+  const row = (tag, fill) => {
+    const tr = document.createElement("tr");
+    cells.forEach((cell, i) => {
+      const td = document.createElement(tag);
+      fill(td, cell, i);
+      tr.append(td);
+    });
+    return tr;
+  };
+  if (heads.length > 0) {
+    const thead = document.createElement("thead");
+    thead.append(row("th", (th, _, i) => (th.textContent = heads[i] ?? "")));
+    table.append(thead);
+  }
+  const tbody = document.createElement("tbody");
+  tbody.append(row("td", (td, cell, i) => td.append(...changedText(cell, now[i] ?? "", entry.before.replaceAll(CELL_SEP, "")))));
+  table.append(tbody);
+  return table;
+}
+
+// The earlier text with what is gone from it (deleted or replaced) marked, word by word for Latin text and numbers
+// (14.5 is one word) and character by character otherwise. A single character left between two gone parts is taken in
+// with them: in Japanese a rewritten phrase often shares a stray character with the new one, which would cut the mark.
+// Plain when more than half of it changed (nearly all marked reads worse) or when it is too long to compare quickly
+const DIFF_MAX_CELLS = 1_000_000;
+const DIFF_TOKENS = /[A-Za-z0-9_]+(?:[.,][0-9]+)*|\s+|[^]/gu;
+function changedText(before, now, whole = before) {
+  const a = before.match(DIFF_TOKENS) ?? [];
+  const b = now.match(DIFF_TOKENS) ?? [];
+  if (a.length === 0 || a.length * b.length > DIFF_MAX_CELLS) return [before];
+  const width = b.length + 1;
+  const lcs = new Uint16Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i * width + j] = a[i] === b[j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
+    }
+  }
+  const gone = [];
+  for (let i = 0, j = 0; i < a.length; ) {
+    if (j < b.length && a[i] === b[j]) {
+      gone.push(false);
+      i++;
+      j++;
+    } else if (j >= b.length || lcs[(i + 1) * width + j] >= lcs[i * width + j + 1]) {
+      gone.push(!/^\s+$/.test(a[i]));
+      i++;
+    } else j++;
+  }
+  for (let i = 1; i < a.length - 1; i++) {
+    if (!gone[i] && a[i].length === 1 && !/\s/.test(a[i]) && gone[i - 1] && gone[i + 1]) gone[i] = true;
+  }
+  const goneLength = a.reduce((n, t, i) => n + (gone[i] ? t.length : 0), 0);
+  if (goneLength === 0 || goneLength * 2 > whole.replace(/\s+/g, "").length) return [before];
+  const out = [];
+  let run = "";
+  let runGone = false;
+  const flush = () => {
+    if (run === "") return;
+    if (runGone) {
+      const del = document.createElement("del");
+      del.className = "prev-gone";
+      del.textContent = run;
+      out.push(del);
+    } else out.push(run);
+    run = "";
+  };
+  a.forEach((t, i) => {
+    // A space between two gone words stays inside the mark
+    const g = gone[i] || (/^\s+$/.test(t) && runGone && gone[i + 1]);
+    if (g !== runGone) flush();
+    runGone = g;
+    run += t;
+  });
+  flush();
+  return out;
 }
 
 // Under the block, its left edge with the block's (a row's with its table's); above it when only that fits
@@ -1915,9 +2032,10 @@ function placePrevText(el) {
   const left = Math.max(8, Math.min(block.left, document.documentElement.clientWidth - width - 8));
   $prevText.style.left = `${left + window.scrollX}px`;
   const height = $prevText.offsetHeight;
-  const gap = 6;
-  const below = window.innerHeight - row.bottom - gap;
-  const top = below < height && row.top - gap - height >= 0 ? row.top - gap - height : row.bottom + gap;
+  const gap = 10;
+  const above = window.innerHeight - row.bottom - gap < height && row.top - gap - height >= 0;
+  $prevText.classList.toggle("is-above", above);
+  const top = above ? row.top - gap - height : row.bottom + gap;
   $prevText.style.top = `${top + window.scrollY}px`;
 }
 
@@ -1951,6 +2069,12 @@ function leavePrevText(event) {
 $report.addEventListener("mouseout", leavePrevText);
 $prevText.addEventListener("mouseout", leavePrevText);
 $prevText.addEventListener("mouseover", () => clearTimeout(prevCloseTimer));
+$prevText.addEventListener("click", (event) => {
+  if (!event.target.closest?.(".prev-text-close")) return;
+  const flag = prevShownFor?.querySelector(".mark-flag");
+  closePrevText();
+  flag?.focus();
+});
 $report.addEventListener("mousedown", () => clearTimeout(prevOpenTimer));
 
 $report.addEventListener("click", (event) => {
