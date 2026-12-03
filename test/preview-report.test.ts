@@ -30,22 +30,25 @@ describe("who may call the bound functions", () => {
 });
 
 describe("the running server", () => {
-  const port = 4300 + Math.floor(Math.random() * 500);
+  let port: number;
   let dir: string;
-  let server: ReturnType<typeof Bun.spawn>;
+  let server: Bun.Subprocess<"ignore", "pipe", "pipe">;
+  // Port 0: the system gives a free one, so a server another program runs on this machine is never the one answering
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "preview-report-"));
     writeFileSync(join(dir, "report.md"), "# Report\n\nText.\n");
-    server = Bun.spawn(["bun", resolve(import.meta.dir, "../scripts/preview-report.ts"), join(dir, "report.md"), "--port", String(port), "--home", join(dir, "home")], { stdout: "pipe", stderr: "pipe" });
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`http://127.0.0.1:${port}/`);
+    server = Bun.spawn(["bun", resolve(import.meta.dir, "../scripts/preview-report.ts"), join(dir, "report.md"), "--port", "0", "--home", join(dir, "home")], { stdout: "pipe", stderr: "pipe" });
+    let printed = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of server.stdout) {
+      printed += decoder.decode(chunk, { stream: true });
+      const url = /^http:\/\/127\.0\.0\.1:(\d+)\//m.exec(printed);
+      if (url !== null) {
+        port = Number(url[1]);
         return;
-      } catch {
-        await Bun.sleep(50);
       }
     }
-    throw new Error("the preview server did not start");
+    throw new Error(`the preview server did not start: ${await new Response(server.stderr).text()}`);
   });
   afterAll(() => {
     server.kill();

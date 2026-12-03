@@ -2,6 +2,7 @@
 // For verification: serves reportboard.html over http with the window process's own code behind it
 // (createReportWindow in reportboard.ts), so a browser (headless WebKit) can use the page without the webview window.
 //   bun scripts/preview-report.ts <file.md> [--port <n>] [--lang ja|en] [--target <name> | --unnamed] [--home <dir>]
+// --port 0 takes a free port the system gives; the first line printed is the page's URL with it.
 // Comments are kept under --home (default: a new directory under /tmp/agent-boards), never in ~/.reportboard.
 // "Send to AI" writes to the outbox of --target (default "preview"), so `reportboard wait --target <name>` prints what was sent.
 // The page polls the file like the window does: edit the Markdown to see the reload, the change marks and comments
@@ -85,14 +86,15 @@ for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPol
     __reportboardClose: () => null,
   };
 
-  Bun.serve({
+  // --port 0: the system gives a port that is free, printed in the first line
+  const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/") return new Response(page(), { headers: { "content-type": "text/html; charset=utf-8" } });
       if (url.pathname.startsWith("/bind/")) {
-        const refusal = bindRefusal(request, port);
+        const refusal = bindRefusal(request, server.port!);
         if (refusal !== null) return refusal;
       }
       const bind = url.pathname.startsWith("/bind/") ? binds[url.pathname.slice("/bind/".length)] : undefined;
@@ -101,7 +103,7 @@ for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPol
       return Response.json(bind(...params) ?? null);
     },
   });
-  console.log(`http://127.0.0.1:${port}/?rid=preview&lang=${lang}`);
+  console.log(`http://127.0.0.1:${server.port}/?rid=preview&lang=${lang}`);
   console.log(`file: ${path}`);
   console.log(`comments: ${home}`);
   console.log(`target: ${target ?? "(unnamed)"}`);
