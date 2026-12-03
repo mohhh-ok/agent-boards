@@ -1,0 +1,93 @@
+/* ---- comments ---- */
+/* What a comment is on: a yellow ground and an underline, unlike the blue tint of a changed block, so both show
+   when they fall on the same text */
+.comment-mark {
+  background: var(--comment); border-bottom: 2px solid var(--comment-line);
+  color: inherit; cursor: pointer; border-radius: 1px;
+}
+.comment-mark.is-active { background: var(--comment-active); }
+.comment-start {
+  position: absolute; z-index: 5;
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5;
+  color: var(--text); background: var(--page);
+  border: 1px solid var(--line); border-radius: 4px; padding: 3px 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14); cursor: pointer; white-space: nowrap;
+}
+.comment-start[hidden] { display: none; }
+.comment-start kbd { font: inherit; font-weight: 400; color: var(--sub); margin-left: 6px; }
+.comments { position: relative; min-width: 0; padding: 28px 0 96px; }
+.comments-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 6px; }
+.comments-title { font-size: 14px; font-weight: 600; color: var(--sub); margin: 0; }
+.comments-close { display: none; }
+.comments-hint { font-size: 13px; color: var(--sub); line-height: 1.6; margin: 0 0 8px; }
+.comments-hint:empty { display: none; }
+.comments-lost { display: block; text-align: left; font-size: 13px; line-height: 1.6; color: var(--warn); margin: 0 0 8px; }
+.comments-lost[hidden] { display: none; }
+.comment-cards { position: relative; }
+.comment-card {
+  position: absolute; left: 0; right: 0;
+  box-sizing: border-box;
+  padding: 9px 12px 10px;
+  background: var(--page); border: 1px solid var(--line); border-radius: 6px;
+  font-size: 14px; line-height: 1.6;
+  transition: top 0.12s;
+}
+.comment-card.is-active { border-color: var(--comment-line); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1); z-index: 1; }
+.comment-quote {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  width: 100%; text-align: left;
+  font: inherit; font-size: 13px; line-height: 1.5; color: var(--sub);
+  background: none; border: 0; padding: 0; margin: 0 0 4px; cursor: pointer;
+}
+.comment-quote:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.comment-quote::before { content: "“"; }
+.comment-quote::after { content: "”"; }
+.comment-original { font-size: 12px; line-height: 1.5; color: var(--sub); margin: 0 0 4px; }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; cursor: text; border-radius: 3px; }
+.comment-body:hover { background: var(--hover); }
+.comment-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--sub); }
+.comment-foot .comment-sent.is-sent { color: var(--accent); }
+.comment-foot .text-button { font-size: 12px; color: var(--sub); }
+.comment-foot .text-button:hover { color: var(--warn); }
+.comment-input { min-height: calc(3.2em + 16px); margin-top: 2px; }
+.comment-help { font-size: 12px; color: var(--sub); margin: 4px 0 0; }
+/* Comments whose text is gone, gathered under the title of the report */
+.lost-comments {
+  margin: 0 0 24px; padding: 12px 14px 14px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--warn-bg);
+  scroll-margin-top: calc(var(--bar-h, 45px) + 11px);
+}
+.lost-comments .lost-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0 0 4px; }
+.lost-comments h2 { margin: 0; padding: 0; border: 0; font-size: 15px; color: var(--warn); }
+.lost-comments .lost-head .text-button { font-size: 13px; color: var(--sub); }
+.lost-comments .lost-head .text-button:hover { color: var(--warn); }
+.lost-comments .lost-confirm {
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
+  margin: 6px 0 10px; padding: 8px 10px; border: 1px solid var(--warn); border-radius: 6px; background: var(--page);
+}
+.lost-comments .lost-confirm p { margin: 0; font-size: 13px; max-width: none; flex: 1 1 260px; }
+.lost-comments .lost-confirm .actions { display: flex; gap: 8px; }
+.lost-comments .lost-confirm .danger-button { color: #fff; background: var(--warn); border-color: var(--warn); }
+@media (prefers-color-scheme: dark) { .lost-comments .lost-confirm .danger-button { color: #10131a; } }
+.lost-comments .lost-hint { font-size: 13px; color: var(--sub); margin: 0 0 10px; max-width: none; }
+.lost-comments .lost-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.lost-comments .comment-card { position: static; }
+/* Narrow windows: the comments are a panel from the right, opened from the top bar or by clicking a comment */
+@media (max-width: 999px) {
+  .comments {
+    position: fixed; z-index: 20; top: var(--bar-h, 0px); right: 0; bottom: 0;
+    width: min(360px, 92vw); box-sizing: border-box;
+    padding: 14px 16px 40px; overflow-y: auto;
+    background: var(--bar-bg); border-left: 1px solid var(--line);
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+    transform: translateX(105%); transition: transform 0.18s;
+  }
+  .comments.is-open { transform: none; }
+  .comments-close { display: inline; }
+  .comment-cards { display: grid; gap: 10px; }
+  .comment-card { position: static; }
+}
+
+/* ---- states ---- */
+.message { max-width: 40em; margin: 64px auto; color: var(--sub); text-align: center; }
+.message.is-error { color: var(--warn); }

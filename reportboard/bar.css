@@ -1,0 +1,78 @@
+/* ---- top bar: comments and sending ---- */
+/* No padding in the bar, so it keeps its height whether its buttons are shown or not */
+.topbar .text-button { padding-block: 0; white-space: nowrap; }
+.topbar [hidden] { display: none; }
+.topbar .lost-jump { color: var(--warn); }
+.topbar .reset-button { color: var(--sub); }
+/* Wraps as one group, to the right, when the bar does not fit on one line */
+.bar-actions { display: flex; align-items: baseline; gap: 12px; margin-left: auto; min-width: 0; }
+.topbar .delivery { color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 32em; }
+.topbar .delivery.is-warn { color: var(--warn); font-weight: 600; }
+.topbar .delivery.is-done { color: var(--accent); }
+.comments-toggle { display: none; }
+@media (max-width: 999px) {
+  .comments-toggle:not([hidden]) { display: inline; }
+  /* The folder gives way first, so the bar keeps to one line as long as it can */
+  .topbar .dir { display: none; }
+  .topbar .file { white-space: nowrap; }
+}
+.send-open {
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5;
+  color: #fff; background: var(--accent);
+  border: 0; border-radius: 4px; padding: 1px 12px; cursor: pointer; white-space: nowrap;
+}
+@media (prefers-color-scheme: dark) { .send-open { color: #10131a; } }
+.send-open:disabled, .send-open.is-unavailable { opacity: 0.55; }
+/* The send form hangs under the bar over the report, the same wherever the page is scrolled */
+.send-panel {
+  position: absolute; top: 100%; right: 0; width: min(520px, 100vw);
+  box-sizing: border-box;
+  padding: 14px 18px 16px;
+  background: var(--page); border: 1px solid var(--line); border-top: 0;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+  font-size: 14px;
+}
+.send-panel[hidden] { display: none; }
+.send-panel label { display: block; font-weight: 600; margin-bottom: 6px; }
+.send-panel textarea, .comment-input {
+  display: block; box-sizing: border-box; width: 100%;
+  font: inherit; font-size: 14px; color: var(--text); background: var(--page);
+  border: 1px solid var(--line); border-radius: 4px;
+  padding: 7px 10px; resize: vertical; line-height: 1.6;
+}
+.send-panel textarea { min-height: calc(3.2em + 16px); }
+.send-panel textarea:focus, .comment-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.send-summary, .send-waiting { margin: 8px 0 0; color: var(--sub); }
+.send-waiting.is-warn, .form-error { color: var(--warn); }
+.send-actions, .comment-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 10px; }
+.primary-button, .plain-button {
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5;
+  border-radius: 4px; padding: 4px 14px; cursor: pointer;
+}
+.primary-button { color: #fff; background: var(--accent); border: 1px solid var(--accent); }
+@media (prefers-color-scheme: dark) { .primary-button { color: #10131a; } }
+.plain-button { color: var(--text); background: var(--page); border: 1px solid var(--line); }
+.primary-button:disabled, .plain-button:disabled { opacity: 0.45; cursor: default; }
+.form-error { margin: 8px 0 0; font-size: 13px; }
+.form-error:empty { display: none; }
+/* What the user has to act on: a row of its own under the bar, in full, wherever the page is scrolled */
+.topbar { flex-wrap: wrap; }
+.notice {
+  flex: 1 0 100%; order: 99;
+  margin: 10px -28px -10px; padding: 7px 28px;
+  background: var(--warn-bg); color: var(--warn); border-top: 1px solid var(--line);
+  font-size: 14px; line-height: 1.6; overflow-wrap: anywhere;
+}
+.notice:not([hidden]) ~ .notice { margin-top: 0; }
+.notice[hidden] { display: none; }
+/* A next step, not a fault. It comes and goes while the user reads, so it lies over the top of the report instead of
+   pushing it down: the report never moves under the reader */
+.notice.is-info {
+  position: absolute; top: 100%; left: 0; right: 0; margin: 0;
+  background: var(--page); color: var(--text);
+  border-bottom: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+.send-panel { z-index: 1; }
+.notice.is-info.is-fresh { background: var(--changed); font-weight: 600; }
+.send-panel textarea:disabled { opacity: 0.5; }
+.notice-action { font-weight: 600; white-space: nowrap; }
