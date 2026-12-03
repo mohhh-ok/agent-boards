@@ -440,7 +440,67 @@ textboard のコメント（選んだ文に付け、Markdown とは別のファ�
 - 窓のプロセス・テストからも使う処理（`require` で読む物）は今までどおり `lib/` に置く。ページだけが使う処理の置き場と名前、塊の切れ目、ページの中の共有の状態（今開いているファイル・コメント・印など）の受け渡し方は、実装する Claude が詳細設計に書き、親セッションが要件と照らしてから分ける
 - 分けるのは置き場所だけで、処理の中身は書き換えない。分ける前と後で、preview で同じ操作（コメントを付ける・送る・場所を失ったコメントをまとめて消す・印の版・読んだ・取り消し・前の文）をして画面と DOM が同じかを比べる
 
-### 直す対象
+#### 詳細設計
+
+**切り方**: 今の `<style>` と `<script>` の中身を、上から順に続いた範囲のまま切る。並べ替えない。読み込む順に繋げると今の中身に戻るので、繋げて比べれば中身を変えていないことが機械で確かめられる。並べ替えると、上から順に動くトップレベルの処理（`addEventListener` を付ける順など）の順番が変わり、同じ要素に付けたクリックの処理の順が変わりうる。今の並びはほぼ機能ごとに分かれているので、並べ替えずに機能の切れ目で切れる。
+
+**置き場と名前**: ページだけが使う物は `reportboard/` に置く（ページの名前のディレクトリ。textboard を後で分けるときも `textboard/` に置ける）。窓のプロセス・テストが `require` で読む物は今までどおり `lib/` で、今回 `lib/` に足す物は無い。
+
+JavaScript（今の行・行数）:
+
+| ファイル | 中身 | 今の行 | 行数 |
+| --- | --- | --- | --- |
+| `reportboard/strings.js` | 画面の文言（`STRINGS`）。全部の機能の文言を 1 か所に持つ | 609〜793 | 185 |
+| `reportboard/report.js` | 言語の決定と文言の差し込み、ステータス、レポートの描画（`render`）、行の畳み、目次と今の節、バーの高さに合わせる処理 | 794〜987 | 194 |
+| `reportboard/positions.js` | レポートの文の中の位置（`textNodes`・`positionOf`・`selectionNow`・`readableQuote`）、コメントの黄色の印を塗る | 988〜1109 | 122 |
+| `reportboard/comments.js` | コメントの状態、カード（作る・書く・直す・消す）、場所を失ったコメントの一括削除、付け直し、送る前の保存 | 1110〜1493 | 384 |
+| `reportboard/commentPlacing.js` | 選んだ文にコメントを始める、選んだコメントへ飛ぶ、カードを文の高さに並べる、コメント欄の開け閉め、「コメント」ボタンの位置、⌘⌥M と ⌘W のキー | 1494〜1636 | 143 |
+| `reportboard/send.js` | AI に送る（送るパネル、送った後の表示） | 1637〜1765 | 129 |
+| `reportboard/marks.js` | 変わった所の印を塗る（版の色、凡例） | 1766〜1872 | 107 |
+| `reportboard/prevText.js` | 前の文の吹き出し（開け閉め、表の行、消えた語の印、置き場所） | 1873〜2140 | 268 |
+| `reportboard/markActions.js` | 印へ飛ぶ、「読んだ」と取り消し、印を全部消す | 2141〜2254 | 114 |
+| `reportboard/poll.js` | 窓のプロセスへの問い合わせ（読み込み・ポーリング・描けなかったときの扱い）と起動 | 2255〜2374 | 120 |
+
+CSS（`<style>` の中を同じく上から切る。行頭の 2 文字の字下げだけ外す）:
+
+| ファイル | 中身 | 今の行 | 行数 |
+| --- | --- | --- | --- |
+| `reportboard/base.css` | 色の変数、本文の字、上のバー | 8〜70 | 63 |
+| `reportboard/marks.css` | 変わった所の印、版の番号、前の文の吹き出し、「読んだ」・取り消し、印の行 | 71〜201 | 131 |
+| `reportboard/report.css` | 段組み、本文、棒、ledger、表 | 202〜380 | 179 |
+| `reportboard/bar.css` | バーの中のコメント・送るの部品、送るパネル、知らせの行 | 381〜459 | 79 |
+| `reportboard/comments.css` | コメントの印とカード、場所を失ったコメント、狭い窓のパネル、読み込み中・エラーの文 | 460〜552 | 93 |
+
+機能から見た直す所: 文言はどの機能も `strings.js` と機能のファイルの 2 つ。印の色や吹き出しの見た目は `marks.css` と `marks.js`・`prevText.js` のどちらか。この対応を `docs/reportboard-development.md` のファイル一覧に書く。
+
+**読み込み方**: `reportboard.html` には `<head>` に 5 本の `<link rel="stylesheet" href="reportboard/….css">`、body の終わりに今の 4 本の `<script src>` に続けて 10 本の `<script src="reportboard/….js">` を上の表の順で置く。HTML に残るのは body の部品（今の 554〜603 行）だけで、約 70 行になる。
+
+**共有の状態の受け渡し**: 書き換えない。ページの JavaScript は今どれも `type="module"` でない普通の script で、普通の script のトップレベルの `const`・`let`・`function` は同じページの全部の script で共有される（ECMAScript のグローバルの宣言の環境）。`comments`・`changed`・`$report`・`T` などは今の名前のまま、後の script から見える。`window.` に出し直す・名前空間にまとめる、はしない（中身の書き換えになる）。後の script の名前をトップレベルで今すぐ使う所は無い（上から順に切るので、今と同じ順に動く）。足す書き換えは 1 つだけで、各ファイルの頭に今の 1 行目と同じ `"use strict";` を置く（directive は script ごとに効くため。全体が strict なのは今と同じ）。
+
+module script（`import`/`export`）にしない理由: `file://` のページからの module の読み込みは WebKit で origin が null になり拒まれる例があり、`import`/`export` を書き足すのは中身の書き換えになる。
+
+窓で読めるか: 窓は `lib/windows.ts` の `buildUrl` が作った `file://…/reportboard.html?rid=…` を `webview.navigate` で開き、ページは今も `enterKey.js`・`lib/commentCards.js` などを相対パスの `<script src>` で読んでいる（サブディレクトリの `lib/` からも読めている）。`<link rel="stylesheet">` も同じ相対パスの読み込みなので同じく読める見込み。分けた後に、実物の窓を `REPORTBOARD_DEV_INIT_SCRIPT`（窓の起動時に差し込む JavaScript）で開き、CSS が効いている（`getComputedStyle` で `.topbar` の背景など）ことと 10 本の script が全部動いた（最後の `poll.js` の起動まで進んだ）ことを `__reportboardLog` に出させて確かめる。
+
+**`scripts/inline-scripts.ts`（テストと preview）**: 2 つ足す。
+
+1. `<link rel="stylesheet" href="…">` を `<style>…</style>` に書き換える（今は拾わない）
+2. `reportboard/` の下の `<script src>` が続く所は、中身を繋げて 1 つの `<script>` にする。happy-dom（bun test のページテスト）は script を 1 本ずつ関数で包んで動かすので（`happy-dom/lib/javascript/JavaScriptCompiler.js` の `compile` が `(function anonymous($happy_dom) {` で包む。試すと、前の script の `const` が後の script から `undefined` になった）、別々の `<script>` のままだと共有の状態が見えない。繋げると今の 1 本の `<script>` と同じ中身になる。`lib/` などの共有の script（自分で `window.X` に出す物）は今までどおり 1 本ずつ
+
+このため preview は繋げた形で動き、窓とは読み方が違う。窓と同じ別々の読み方は、下の比べで `file://` から直接開いて確かめる。
+
+**テストの直し**: `test/enterKey.test.ts` と `test/commentCards.test.ts` は `reportboard.html` の文字列に Enter の処理や `offsetHeight + 8` が無いことを見ている。ページの JavaScript が `reportboard/` へ移ると、この検査は何も見なくなる。HTML と `reportboard/*.js` を合わせた文字列を見るように直す（`<script src="enterKey.js">` が `lib/commentCards.js` の前にあることの検査は HTML のまま）。
+
+**パッケージで届くか**: `package.json` に `files` が無く `.npmignore` も無いので、git に入っている物が全部入る（今の `bun pm pack --dry-run` に `lib/lcs.js`・`docs/` が入っている）。分けた後に作業ツリーで `bun pm pack` して `/tmp/agent-boards/` に展開し、`reportboard/` の 15 本が入っていること、展開した先の `reportboard.html` を headless WebKit で `file://` から開いて CSS と script が読めること（読み込みの失敗が 0 件）を確かめる。
+
+**比べ方**: 分ける前（main の 5f20390 を `/tmp/agent-boards/` に worktree で出す）と後で、同じ手順を headless WebKit（Playwright）で流す。
+
+- 開き方は 2 つ: (a) `scripts/preview-report.ts`（http、まとめた 1 枚）。(b) `reportboard.html` を `file://` で直接開き、窓が bind する関数を Playwright の `exposeFunction` で preview の `/bind/…` に繋ぐ（窓と同じく別々のファイルを読む）
+- 報告書は同じ内容のコピーを前と後で別々に用意し、コメントの置き場（`REPORTBOARD_HOME` 相当の `--home`）も別々にする
+- 手順: 開く → 文を選んでコメントを付ける → もう 1 件付けて直す → 報告書を書き換えて印を出す（2 版）→ 凡例で版を押して飛ぶ → 印の版の番号を押して前の文を開く・閉じる → 「読んだ」→ 取り消し → 「読んだ」→ 印を全部消す → コメントの付いた文を消して場所を失わせ、まとめて消す → 送るパネルを開いて送る
+- 各手順の後に、窓の幅 1280px と 800px（狭い窓のパネル）でスクショと DOM を取る。DOM はコメントの ID・時刻・`rid` などのランダムな値と時刻の文字を決まった印に置き換えてから比べる。スクショは画素で比べ、違えば差の画像を残す
+- 道具とログは `/tmp/agent-boards/split-compare/`。使った preview とブラウザは閉じる
+
+
 
 Claude が手書きした見積もりレポートの HTML で、ユーザーが認めた見にくい点（ユーザーの判断）と、reportboard での直し方（Claude の判断）。
 
