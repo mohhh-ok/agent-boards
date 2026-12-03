@@ -502,7 +502,7 @@ preview（`scripts/preview-report.ts`）は繋げずに、窓と同じく別々�
 - 各手順の後に、窓の幅 1280px と 800px（狭い窓のパネル）でスクショと DOM を取る。DOM はコメントの ID・時刻・`rid` などのランダムな値と時刻の文字を決まった印に置き換えてから比べる。スクショは画素で比べ、違えば差の画像を残す
 - 道具とログは `/tmp/agent-boards/split-compare/`。使った preview とブラウザは閉じる
 
-
+### 直す対象
 
 Claude が手書きした見積もりレポートの HTML で、ユーザーが認めた見にくい点（ユーザーの判断）と、reportboard での直し方（Claude の判断）。
 
