@@ -533,6 +533,19 @@ describe("the change marks stay until the user clears them", () => {
     await until(() => prevText(page).hidden, "the bubble to close");
   });
 
+  test("an open bubble stays when another window reads a different mark", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, C);
+    await until(() => marks(page).length === 2, "two marks");
+    flagOf(page, "Beta changed.").click();
+    const other = await openPage(C, { same: { path: page.path, home: page.home } });
+    const alpha = [...other.document.querySelectorAll("#report .is-changed")].find((el) => el.textContent === "Alpha changed.");
+    (alpha?.querySelector(".mark-read") as unknown as HTMLButtonElement).click();
+    await until(() => marks(page).length === 1, "the other window's read to arrive");
+    expect(prevText(page).hidden).toBe(false);
+    expect(prevText(page).textContent).toBe("Version 1Before:Beta.");
+  });
+
   test("the pointer resting on a marked block opens the earlier text; leaving it closes it; Escape closes a pinned one", async () => {
     const page = await openPage(A);
     rewrite(page.path, B);

@@ -1776,7 +1776,8 @@ function setMarks(next) {
   }
   for (const button of $report.querySelectorAll(".mark-read, .mark-flag")) button.remove();
   for (const el of document.querySelectorAll(".is-current")) el.classList.remove("is-current");
-  closePrevText();
+  // A bubble stays open across a new answer about the same marks (another window recorded or read one elsewhere)
+  const keep = prevShownFor && !$prevText.hidden && prevShownFor.isConnected ? { el: prevShownFor, entry: markEntries.get(prevShownFor.dataset.b) } : null;
   const marks = next.marks ?? { list: [], versions: [] };
   marksVersions = marks.versions;
   changed = [];
@@ -1836,6 +1837,10 @@ function setMarks(next) {
   );
   $marksRow.hidden = changed.length === 0;
   if (markUndo !== null) placeUndo();
+  if (keep && JSON.stringify(markEntries.get(keep.el.dataset.b)) === JSON.stringify(keep.entry)) {
+    keep.el.querySelector(".mark-flag")?.setAttribute("aria-expanded", prevPinned ? "true" : "false");
+    placePrevText(keep.el);
+  } else closePrevText();
 }
 
 // The earlier text of a mark: what the block was when the user last saw it. Opens after the pointer rests on a marked
