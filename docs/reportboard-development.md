@@ -5,7 +5,19 @@ Notes for changing the window itself. For usage, see [reportboard.md](reportboar
 ## Files
 
 - `reportboard.ts`: the launcher, `wait` / `watch`, and the window process (`--window`). What the window process does is `createReportWindow({ target, home })`, which the webview window and `scripts/preview-report.ts` both use
-- `reportboard.html`: the page (HTML/CSS/JS, no external dependencies besides `enterKey.js` and `lib/commentCards.js`, shared with textboard, `lib/lcs.js` and `lib/readable.js`). It receives rendered HTML; it does not parse Markdown
+- `reportboard.html`: the page's elements, and the files it loads in order: the stylesheets in `reportboard/*.css`, then `enterKey.js` and `lib/commentCards.js` (shared with textboard), `lib/lcs.js`, `lib/readable.js`, then the page script in `reportboard/*.js`. No other dependencies. It receives rendered HTML; it does not parse Markdown
+- `reportboard/`: what only the page uses, cut from one page in its own order, so the files run in the order `reportboard.html` loads them. The page script's files are plain scripts (not modules) and share their top-level `const`, `let` and `function` with each other, as one script would. A change to a feature is in its file below and, for its wording, in `strings.js`
+  - `strings.js`: the page's wording in Japanese and English (`STRINGS`), for every feature
+  - `report.js`: the language, the status line, rendering the report (`render`), the rows that fold, the contents and the section in view, following the bar's height
+  - `positions.js`: positions in the report's text (`textNodes`, `positionOf`, `selectionNow`, `readableQuote`) and painting the comments' highlights
+  - `comments.js`: the comments' state and cards (write, change, delete), deleting the lost comments together, attaching one again, saving what is typed before a send
+  - `commentPlacing.js`: starting a comment on the selection, going to a comment, placing the cards level with their text, opening and closing the comment panel, the "Comment" button by the selection, ⌘⌥M and ⌘W
+  - `send.js`: sending to the AI (the send panel and what the bar says after a send)
+  - `marks.js`: painting the change marks (version colours, the legend)
+  - `prevText.js`: the earlier text of a mark (opening and closing, table rows, what is gone, where it sits)
+  - `markActions.js`: going to the marks, "Read" and its undo, clearing all marks
+  - `poll.js`: loading, polling the window process, what happens when a rendering fails, and the start
+  - `base.css` (colours, text, the top bar), `marks.css` (change marks, earlier text, "Read"), `report.css` (layout, body, bars, breakdowns, tables), `bar.css` (the bar's comment and send controls, the send panel, notices), `comments.css` (highlights, cards, lost comments, the narrow panel, loading and error text)
 - `lib/report.ts`: Markdown → HTML with `marked`, including the breakdown lists, numeric columns and quantities. Blocks carry `data-src="<first line>-<last line>"` of the Markdown they came from. Tested in `test/report.test.ts`
 - `lib/reportText.ts`: `indexReport(html)` makes the report's text (the HTML without tags, entities decoded: what the page's `textContent` gives), adds `data-o` (the block's offset in that text) to the blocks, and lists the headings, table cells and breakdown rows. From an offset it gives the Markdown line, the section and the row. `walkHtml(html, walk)` splits the HTML into text and tags, keeps the open elements and hands each part to the caller (text both decoded and as written), which can return HTML to write in place of an opening tag or a text; `indexReport`, `changeBlocks` and `emphasizeQuantities` in `lib/report.ts` all walk with it. Tested in `test/reportText.test.ts`
 - `lib/comments.ts`: the comments file per report in `<home>/comments/<sha256 of the report's path>.json`. Every change happens under `<file>.lock`, taken with `withLock` from `lib/lock.ts`, so two windows writing at once lose nothing (`test/concurrency.test.ts`). A file that cannot be parsed is never written (`UnreadableComments`)
@@ -19,7 +31,7 @@ Notes for changing the window itself. For usage, see [reportboard.md](reportboar
 - `lib/cli.ts`: how the commands report wrong arguments, a bad `--target` name, a state directory they cannot use and a text file they cannot open. The wording comes from each command's messages
 - `lib/outbox.ts`, `lib/windows.ts`, `lib/lang.ts`, `lib/lock.ts`, `lib/files.ts`, `lib/cli.ts`: shared with textboard; moodboard uses `lib/windows.ts`, `lib/lang.ts` and `lib/cli.ts` (and the lock and file helpers through `lib/windows.ts`)
 - `scripts/preview-report.ts`: serves the page over http with `createReportWindow` behind it, for checking in a browser
-- `scripts/inline-scripts.ts`: `pageWithScripts(page)` returns a page with its `<script src="…">` files written into it, for `scripts/preview-report.ts` and the page tests, where the relative paths do not load
+- `scripts/inline-scripts.ts`: `pageWithScripts(page, { joinScriptsIn })` returns a page with its `<script src="…">` and `<link rel="stylesheet">` files written into it, for `scripts/preview-report.ts` and the page tests, where the relative paths do not load. The scripts stay separate, as in the window; `joinScriptsIn: "reportboard/"` joins that directory's scripts into one, which the happy-dom tests pass because happy-dom runs each script inside a function of its own and the next one would not see its names. `pageOwnCode(page)` is the HTML with the files of the page's directory, for tests that check the page leaves a shared handling to the shared files
 - `test/reportboard-page.test.ts`: runs the page script in happy-dom with the bound functions stubbed, for behaviour that does not depend on layout (happy-dom measures nothing, so no row counts as clipped)
 
 ## How it works
