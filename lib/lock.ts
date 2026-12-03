@@ -29,7 +29,13 @@ export function tryLock(lock: string, staleMs: number): string | null {
       return null;
     }
     const token = `${process.pid}-${randomUUID()}`;
-    writeFileSync(ownerFile(lock), token);
+    try {
+      writeFileSync(ownerFile(lock), token);
+    } catch (error) {
+      // Left in place, a lock with no owner would make every other process wait until it goes stale
+      rmSync(lock, { recursive: true, force: true });
+      throw error;
+    }
     return token;
   }
   return null;

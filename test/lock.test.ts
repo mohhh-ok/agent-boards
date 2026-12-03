@@ -50,6 +50,18 @@ test("a holder whose lock was taken over as stale does not release the new holde
   expect(tryLock(lock, 10_000)).toBeNull();
 });
 
+// The umask makes mkdir create a lock its maker cannot write the owner into; root writes anyway, so it is skipped there
+test.skipIf(process.getuid?.() === 0)("a lock whose owner could not be written is removed, not left for others to wait on", () => {
+  const umask = process.umask(0o222);
+  try {
+    expect(() => tryLock(lock, 10_000)).toThrow();
+  } finally {
+    process.umask(umask);
+  }
+  expect(existsSync(lock)).toBe(false);
+  expect(tryLock(lock, 10_000)).not.toBeNull();
+});
+
 test("a breaker left by a process killed while taking over is cleared", () => {
   leaveStaleLock();
   mkdirSync(`${lock}.break`);
