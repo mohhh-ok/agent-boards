@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Window } from "happy-dom";
+import { stampOf } from "../lib/files.ts";
 import { renderReport } from "../lib/report.ts";
 import { nextRendering } from "../reportboard.ts";
 import { pageWithScripts } from "../scripts/inline-scripts.ts";
@@ -21,11 +22,6 @@ function reportFile(text: string): string {
   writeFileSync(path, text);
   return path;
 }
-
-const stampOf = (path: string) => {
-  const stat = statSync(path);
-  return { mtimeMs: stat.mtimeMs, size: stat.size };
-};
 
 describe("the window sends a new version until the page shows it", () => {
   test("a rendering that failed is tried again on the next poll", () => {
@@ -69,7 +65,7 @@ describe("the window sends a new version until the page shows it", () => {
     // sed -i on macOS rewrites the same file; the size stays the same here, so only the time tells
     Bun.sleepSync(5);
     writeFileSync(path, "# Edited!!\n");
-    expect(stampOf(path).size).toBe(shown.size);
+    expect(stampOf(path)?.size).toBe(shown!.size);
     next = nextRendering({ path, shown, render });
     expect(next.report).not.toBeNull();
     shown = stampOf(path);
