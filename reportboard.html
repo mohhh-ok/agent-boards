@@ -100,7 +100,7 @@
   .report .is-changed, .report tr.is-changed > td:first-child { position: relative; }
   .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before {
     content: attr(data-v);
-    position: absolute; top: 0.3em; right: calc(100% + var(--mark-reach) + 5px);
+    position: absolute; top: 0.3em; right: calc(100% + var(--mark-reach) - 2px);
     min-width: 16px; padding: 0 3px; border-radius: 3px;
     background: var(--v); color: #fff;
     font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-style: normal;
@@ -108,7 +108,7 @@
   }
   @media (prefers-color-scheme: dark) { .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before { color: #10131a; } }
   /* "Read" at the top right of a marked block, in room kept free for it so it never covers the text */
-  .report .is-changed:not(tr), .report tr.is-changed > td:last-child { padding-right: 5.5em; }
+  .report .is-changed:not(tr), .report table:has(tr.is-changed) :is(td, th):last-child { padding-right: 5.5em; }
   .report tr.is-changed > td:last-child { position: relative; }
   .report .mark-read {
     position: absolute; top: 0.2em; right: 4px;
@@ -306,8 +306,8 @@
   }
 
   /* ---- tables ---- */
-  /* Room on the left for the mark of a changed row, which the scroll box would clip; the table stays in the column */
-  .table-wrap { overflow-x: auto; margin: 4px 0 20px -15px; padding-left: 15px; }
+  /* Room on the left for the mark of a changed row and its version number, which the scroll box would clip; the table stays in the column */
+  .table-wrap { overflow-x: auto; margin: 4px 0 20px -28px; padding-left: 28px; }
   .report table { border-collapse: collapse; font-size: 14px; line-height: 1.6; width: 100%; }
   .report th, .report td { padding: 8px 14px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
   .report thead th { font-weight: 600; color: var(--sub); border-bottom: 2px solid var(--line); white-space: nowrap; }
