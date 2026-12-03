@@ -95,6 +95,10 @@
   .report .is-changed:not(tr) { background: var(--tint); }
   .report li.is-changed:not(.ledger-row) { --mark-reach: calc(1.4em + 12px); }
   .report tr.is-changed { box-shadow: none; background: var(--tint); }
+  /* Each cell is tinted too and reaches 1px over the next one, so WebKit leaves no light seam between the cells */
+  .report tr.is-changed > td { background: var(--tint); }
+  .report tr.is-changed > td:not(:last-child):not(:first-child) { box-shadow: 1px 0 0 var(--tint); }
+  .report tr.is-changed > td:first-child { box-shadow: calc(-1 * var(--mark-reach)) 0 0 var(--tint), calc(-3px - var(--mark-reach)) 0 0 var(--v), 1px 0 0 var(--tint); }
   .report blockquote.note.is-changed { border-left-color: transparent; }
   /* The version's number, in the gutter left of the bar. Drawn from data-v, so it is not in the report's text */
   .report .is-changed, .report tr.is-changed > td:first-child { position: relative; }
@@ -1741,6 +1745,7 @@ function setMarks(next) {
     delete el.dataset.c;
   }
   for (const button of $report.querySelectorAll(".mark-read")) button.remove();
+  for (const el of document.querySelectorAll(".is-current")) el.classList.remove("is-current");
   const marks = next.marks ?? { list: [], versions: [] };
   marksVersions = marks.versions;
   changed = [];
