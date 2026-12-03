@@ -23,7 +23,7 @@
 // The page calls __textboardPoll periodically to receive replace requests, outside changes to the file and whether a wait is running.
 import { Webview, SizeHint } from "webview-bun";
 import { spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -32,7 +32,8 @@ import { installEditMenu } from "./editMenu.ts";
 import { applyLang, createI18n, type Lang } from "./lib/lang.ts";
 import { createWindowHost, isValidTargetName } from "./lib/windows.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
-import { commentsPath, writeFileAtomic } from "./lib/files.ts";
+import { commentsPath, sameStamp, stampOf, writeFileAtomic, type DiskStamp } from "./lib/files.ts";
+import { checkedTextFile, createCliErrors } from "./lib/cli.ts";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const htmlPath = resolve(dirname(scriptPath), "textboard.html");
@@ -99,6 +100,7 @@ const MESSAGES = {
 } satisfies Record<Lang, unknown>;
 
 const i18n = createI18n(MESSAGES);
+const { usageError, requireTargetName, badStateDir } = createCliErrors(i18n);
 
 if (import.meta.main) await main(process.argv.slice(2));
 
@@ -124,25 +126,8 @@ async function main(argv: string[]) {
   const target = requireTargetName(argv[1]);
   const rest = argv.slice(2);
   if (rest.length !== 1) usageError(i18n.M.oneFile);
-  const path = checkedTextFile(rest[0]);
+  const path = checkedTextFile(rest[0], MAX_FILE_BYTES, i18n.M);
   process.exit(await openFile(target, path));
-}
-
-// ---------------- Checking the file to open ----------------
-
-function checkedTextFile(arg: string): string {
-  const path = resolve(arg);
-  if (!existsSync(path)) fatal(i18n.M.notFound(path));
-  const stat = statSync(path);
-  if (!stat.isFile()) fatal(i18n.M.notFile(path));
-  if (stat.size > MAX_FILE_BYTES) fatal(i18n.M.tooLarge(path));
-  // Treat it as binary if the first 8 KB contain NUL (the same test as git)
-  const fd = openSync(path, "r");
-  const head = Buffer.alloc(Math.min(8192, stat.size));
-  readSync(fd, head, 0, head.length, 0);
-  closeSync(fd);
-  if (head.includes(0)) fatal(i18n.M.notText(path));
-  return path;
 }
 
 // ---------------- Showing the window ----------------
@@ -192,21 +177,6 @@ async function showFile(target: string, path: string): Promise<number> {
 }
 
 // ---------------- Window process ----------------
-
-type DiskStamp = { mtimeMs: number; size: number } | null;
-
-function stampOf(path: string): DiskStamp {
-  try {
-    const stat = statSync(path);
-    return { mtimeMs: stat.mtimeMs, size: stat.size };
-  } catch {
-    return null;
-  }
-}
-
-function sameStamp(a: DiskStamp, b: DiskStamp): boolean {
-  return a?.mtimeMs === b?.mtimeMs && a?.size === b?.size;
-}
 
 function runWindow(config: WindowConfig) {
   host.registerWindow(config.target);
@@ -308,23 +278,3 @@ function runWindow(config: WindowConfig) {
   webview.run();
   host.cleanupWindow(config);
 }
-
-function requireTargetName(name: string | undefined): string {
-  if (!isValidTargetName(name)) usageError(i18n.M.badTargetName);
-  return name;
-}
-
-function badStateDir(dir: string): never {
-  return fatal(i18n.M.badStateDir(dir));
-}
-
-function usageError(message: string): never {
-  fatal(`${message}\n${i18n.M.usage}`);
-}
-
-function fatal(message: string): never {
-  console.error(message);
-  process.exit(1);
-}
-
-

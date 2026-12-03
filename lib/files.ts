@@ -1,7 +1,23 @@
 // File helpers shared by the commands
-import { renameSync, writeFileSync } from "node:fs";
+import { renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+
+// What a file looked like on disk, to tell whether it changed since; null when it is not there
+export type DiskStamp = { mtimeMs: number; size: number } | null;
+
+export function stampOf(path: string): DiskStamp {
+  try {
+    const stat = statSync(path);
+    return { mtimeMs: stat.mtimeMs, size: stat.size };
+  } catch {
+    return null;
+  }
+}
+
+export function sameStamp(a: DiskStamp, b: DiskStamp): boolean {
+  return a?.mtimeMs === b?.mtimeMs && a?.size === b?.size;
+}
 
 export function isErrorCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;

@@ -28,7 +28,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { applyLang, createI18n, type Lang } from "./lib/lang.ts";
-import { createWindowHost, isValidTargetName } from "./lib/windows.ts";
+import { createWindowHost } from "./lib/windows.ts";
+import { createCliErrors, fatal } from "./lib/cli.ts";
 
 // 状態ディレクトリ(/tmp/moodboard-<uid>/)・ロック・pid・差し替え要求・ack・古いファイルの掃除は lib/windows.ts。
 // board(見出し・説明・パス・ラベル)の置き場 boards/ の後始末の方針:
@@ -105,6 +106,7 @@ const MESSAGES = {
 } satisfies Record<Lang, unknown>;
 
 const i18n = createI18n(MESSAGES);
+const { usageError, requireTargetName, badStateDir } = createCliErrors(i18n);
 
 await main(process.argv.slice(2));
 
@@ -304,22 +306,4 @@ function runWindow(config: WindowConfig) {
   webview.navigate(config.url);
   webview.run(); // ウィンドウを閉じると返る
   host.cleanupWindow(config);
-}
-
-function requireTargetName(name: string | undefined): string {
-  if (!isValidTargetName(name)) usageError(i18n.M.badTargetName);
-  return name;
-}
-
-function badStateDir(dir: string): never {
-  return fatal(i18n.M.badStateDir(dir));
-}
-
-function usageError(message: string): never {
-  fatal(`${message}\n${i18n.M.usage}`);
-}
-
-function fatal(message: string): never {
-  console.error(message);
-  process.exit(1);
 }

@@ -21,7 +21,7 @@
 // Exit codes of opening: 0 = shown / 1 = bad arguments or path / 2 = not shown in time / 3 = the window opened but could not read the report
 import { Webview, SizeHint } from "webview-bun";
 import { spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,7 +33,8 @@ import type { ReportIndex } from "./lib/reportText.ts";
 import { installEditMenu } from "./editMenu.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
 import { readComments, UnreadableComments } from "./lib/comments.ts";
-import { commentsPath } from "./lib/files.ts";
+import { commentsPath, sameStamp, stampOf, type DiskStamp } from "./lib/files.ts";
+import { checkedTextFile, createCliErrors, fatal } from "./lib/cli.ts";
 import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, SelectionGone, type Selection } from "./lib/reportComments.ts";
 
 const scriptPath = fileURLToPath(import.meta.url);
@@ -99,6 +100,7 @@ const MESSAGES = {
 } satisfies Record<Lang, unknown>;
 
 const i18n = createI18n(MESSAGES);
+const { usageError, requireTargetName, badStateDir } = createCliErrors(i18n);
 
 if (import.meta.main) await main(process.argv.slice(2));
 
@@ -131,23 +133,8 @@ async function main(argv: string[]) {
     rest = argv.slice(2);
   }
   if (rest.length !== 1 || rest[0].startsWith("--")) usageError(i18n.M.oneFile);
-  const path = checkedTextFile(rest[0]);
+  const path = checkedTextFile(rest[0], MAX_FILE_BYTES, i18n.M);
   process.exit(await openReport({ target, path }));
-}
-
-function checkedTextFile(arg: string): string {
-  const path = resolve(arg);
-  if (!existsSync(path)) fatal(i18n.M.notFound(path));
-  const stat = statSync(path);
-  if (!stat.isFile()) fatal(i18n.M.notFile(path));
-  if (stat.size > MAX_FILE_BYTES) fatal(i18n.M.tooLarge(path));
-  // Treat it as binary if the first 8 KB contain NUL (the same test as git)
-  const fd = openSync(path, "r");
-  const head = Buffer.alloc(Math.min(8192, stat.size));
-  readSync(fd, head, 0, head.length, 0);
-  closeSync(fd);
-  if (head.includes(0)) fatal(i18n.M.notText(path));
-  return path;
 }
 
 // A message sent from a section by a version before comments ("Edit with AI") and never taken. It is handed over in
@@ -237,8 +224,6 @@ async function showReport(request: { target: string | null; path: string }): Pro
 }
 
 // ---------------- Window process ----------------
-
-type DiskStamp = { mtimeMs: number; size: number } | null;
 
 // What a comment operation from the page asks for (docs/design.md "窓のプロセス")
 type CommentRequest =
@@ -482,33 +467,3 @@ export function nextRendering<R>(params: { path: string; shown: DiskStamp; rende
   }
 }
 
-function stampOf(path: string): DiskStamp {
-  try {
-    const stat = statSync(path);
-    return { mtimeMs: stat.mtimeMs, size: stat.size };
-  } catch {
-    return null;
-  }
-}
-
-function sameStamp(a: DiskStamp, b: DiskStamp): boolean {
-  return a?.mtimeMs === b?.mtimeMs && a?.size === b?.size;
-}
-
-function requireTargetName(name: string | undefined): string {
-  if (!isValidTargetName(name)) usageError(i18n.M.badTargetName);
-  return name;
-}
-
-function badStateDir(dir: string): never {
-  return fatal(i18n.M.badStateDir(dir));
-}
-
-function usageError(message: string): never {
-  fatal(`${message}\n${i18n.M.usage}`);
-}
-
-function fatal(message: string): never {
-  console.error(message);
-  process.exit(1);
-}
