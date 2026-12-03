@@ -19,8 +19,9 @@
     --warn-bg: #fff3e8;
     --hover: #f4f6f9;
     --changed: #eaf0fd;
-    --mine: #e3ebfb;
-    --mine-line: #c9d6f2;
+    --comment: #fdf1b8;
+    --comment-line: #d9a514;
+    --comment-active: #fbe27a;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -36,8 +37,9 @@
       --warn-bg: #3a2416;
       --hover: #1c1f24;
       --changed: #1f2a44;
-      --mine: #233256;
-      --mine-line: #31446f;
+      --comment: #4a3d12;
+      --comment-line: #b98d1c;
+      --comment-active: #6a5615;
     }
   }
   * { box-sizing: border-box; }
@@ -87,8 +89,18 @@
     padding: 0 28px;
   }
   .toc { display: none; }
+  .report { grid-column: 1; }
+  /* Comments sit in a column right of the report from this width; it is there with no comment too, so the report
+     does not change width when the first one is written. Narrower, they are a panel the top bar opens */
+  @media (min-width: 1000px) {
+    .shell { grid-template-columns: minmax(0, 1fr) 300px; column-gap: 32px; }
+    .comments { grid-column: 2; }
+  }
   @media (min-width: 1180px) {
-    .shell { grid-template-columns: 220px minmax(0, 1fr); column-gap: 48px; }
+    .shell { grid-template-columns: 220px minmax(0, 1fr) 300px; column-gap: 40px; }
+    .toc { grid-column: 1; }
+    .report { grid-column: 2; }
+    .comments { grid-column: 3; }
     .toc {
       display: block;
       position: sticky; top: 45px;
@@ -113,7 +125,7 @@
   .toc a.is-current { color: var(--text); border-left-color: var(--accent); font-weight: 600; }
 
   /* ---- report body ---- */
-  .report { padding: 28px 0 96px; min-width: 0; }
+  .report { padding: 28px 0 96px; min-width: 0; container: report / inline-size; }
   /* Running text stops at a reading width; rules, tables, breakdowns and conversation boxes use the whole column,
      so every line and box ends at the same right edge */
   .report > p, .report > ul, .report > ol:not(.ledger), .report > blockquote, .report > pre { max-width: 54em; }
@@ -226,19 +238,13 @@
   .ledger-row.is-open .ledger-more::before { transform: rotate(-135deg); margin-top: 11px; }
   .ledger-row.has-more:hover .ledger-more { color: var(--accent); }
   .ledger-row:not(.has-more) .ledger-more { visibility: hidden; }
-  /* "Edit with AI" on a row: under its details, seen when the row is open. The conversation spans the row */
-  .ledger-body > .edit-with-ai { display: block; margin-top: 6px; }
-  .ledger-row:not(.is-open) > .ledger-body > .edit-with-ai,
-  .ledger-row:not(.is-open) > .thread { display: none; }
-  /* Out to the row's edges (its 8px padding), so it lines up with the conversation boxes under the headings */
-  .ledger-row > .thread { grid-column: 1 / -1; margin: 10px -8px 4px; cursor: auto; }
-  @media (max-width: 860px) {
+  @container report (max-width: 804px) {
     .ledger-row { grid-template-columns: 6.5em minmax(0, 1fr) 20px; }
     .ledger-body { grid-column: 2; }
     .ledger-more { grid-column: 3; }
   }
   /* A phone: the details take the width of the row, under the number and the name */
-  @media (max-width: 560px) {
+  @container report (max-width: 504px) {
     .ledger-body { grid-column: 1 / 3; margin-top: 4px; }
   }
 
@@ -253,115 +259,143 @@
   .report td.num .bar { width: 72px; margin: 4px 0 2px auto; }
   .report tr.total-row td { font-weight: 700; border-top: 2px solid var(--sub); }
 
-  /* ---- conversations with the AI, per section ---- */
-  .section-heading { display: flex; align-items: baseline; gap: 16px; }
-  .section-heading .heading-text { flex: 0 1 auto; }
-  .edit-with-ai {
-    flex: none;
-    font: inherit; font-size: 13px; font-weight: 400; line-height: 1.4;
-    color: var(--accent);
-    background: none; border: 0; padding: 2px 0; cursor: pointer;
-    text-decoration: underline; text-underline-offset: 3px;
-  }
-  .edit-with-ai:hover { color: var(--text); }
-  .thread {
-    margin: 4px 0 18px;
-    border: 1px solid var(--line);
-    border-left: 3px solid var(--accent);
-    border-radius: 4px;
-    background: var(--bar-bg);
-  }
-  .thread[hidden] { display: none; }
-  .thread-origin { padding: 10px 14px 0; font-size: 13px; color: var(--sub); }
-  /* Long conversations scroll inside the box (kept at the latest message), so the section's content stays in view */
-  .thread-messages { list-style: none; margin: 0; padding: 10px 14px 6px; max-height: 20em; overflow-y: auto; display: flex; flex-direction: column; }
-  .thread-messages:empty { display: none; }
-  /* A chat: what the user sent on the right, the AI's replies on the left. The side says who it is, so only the AI's name is shown */
-  /* position: the hidden "You" label is placed inside its message, not against the page (it would stretch the page) */
-  .thread-messages > .message-item { margin: 0; max-width: min(85%, 46em); display: flex; flex-direction: column; position: relative; }
-  .message-item.from-user { align-self: flex-end; align-items: flex-end; }
-  .message-item.from-ai { align-self: flex-start; align-items: flex-start; }
-  .thread-messages > .message-item + .message-item { margin-top: 12px; }
-  .message-head { display: flex; gap: 10px; align-items: baseline; font-size: 12px; line-height: 1.5; color: var(--sub); margin: 0 4px 3px; }
-  .message-from { font-weight: 700; color: var(--accent); }
-  .message-item.from-user .message-from { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .message-text {
-    white-space: pre-wrap; overflow-wrap: anywhere;
-    padding: 7px 12px; border-radius: 8px; line-height: 1.65;
-  }
-  /* The corner on the speaker's side is cut short, so a bubble points to who said it */
-  .message-item.from-user .message-text { background: var(--mine); border: 1px solid var(--mine-line); border-top-right-radius: 2px; }
-  .message-item.from-ai .message-text { background: var(--page); border: 1px solid var(--line); border-top-left-radius: 2px; }
-  /* The AI's messages in a row read as one reply: closer together, the name only on the first */
-  .thread-messages > .message-item.from-ai + .message-item.is-continued { margin-top: 6px; }
-  .message-item.is-continued .message-from { display: none; }
-  .message-item.is-continued .message-text { border-top-left-radius: 8px; }
-  /* Shown from the moment the AI takes the message until it says it is done (or waits again) */
-  .message-item.is-pending .message-text { color: var(--sub); border-style: dashed; }
-  /* Under each message the AI has not answered yet: whether the AI has taken it */
-  .message-note { font-size: 12px; line-height: 1.5; color: var(--sub); margin: 3px 4px 0; }
-  .message-note.is-unread { color: var(--warn); }
-  .message-item.is-pending.is-continued .message-head { display: none; }
-  .pending-dots::after { content: "…"; display: inline-block; animation: pending-dots 1.2s steps(4, end) infinite; overflow: hidden; vertical-align: bottom; width: 1em; }
-  @keyframes pending-dots { from { width: 0; } to { width: 1em; } }
-  @media (prefers-reduced-motion: reduce) { .pending-dots::after { animation: none; } }
-  .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 8px 14px 10px; border-top: 1px solid var(--line); }
-  .thread-messages:empty + .composer { border-top: 0; }
-  .composer textarea {
-    font: inherit; color: var(--text); background: var(--page);
-    border: 1px solid var(--line); border-radius: 4px;
-    padding: 7px 10px; resize: vertical; min-height: 38px; line-height: 1.6;
-  }
-  /* The hint in the empty box takes two lines below this width; one line would cut the second off */
-  @media (max-width: 1399px) { .composer textarea { min-height: calc(3.2em + 16px); } }
-  .composer textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  .send-button {
-    align-self: start;
-    font: inherit; font-size: 14px; font-weight: 600;
-    color: #fff; background: var(--accent);
-    border: 0; border-radius: 4px; padding: 8px 14px; cursor: pointer;
-  }
-  @media (prefers-color-scheme: dark) { .send-button { color: #10131a; } }
-  .send-button:disabled { opacity: 0.5; cursor: default; }
-  .composer-status { grid-column: 1 / -1; font-size: 13px; color: var(--sub); }
-  /* A phone: the box takes the whole width and the send button goes under it */
-  @media (max-width: 560px) {
-    .composer { grid-template-columns: minmax(0, 1fr); }
-    .composer textarea { min-height: 5.6em; }
-    .send-button { justify-self: end; }
-  }
-  .composer-status.is-error { color: var(--warn); }
-  .orphans h2 { display: block; }
-  .orphans .orphans-hint { color: var(--sub); font-size: 14px; }
-  .topbar .lost-jump { white-space: nowrap; color: var(--warn); }
-  .topbar .reset-button { white-space: nowrap; color: var(--sub); }
+  /* ---- top bar: comments and sending ---- */
   /* No padding in the bar, so it keeps its height whether its buttons are shown or not */
-  .topbar .text-button { padding-block: 0; }
-  .topbar .reset-button[hidden] { display: none; }
-  /* Asked in the window before conversations are deleted: a strip hanging under the bar over the report, the same
-     wherever the page is scrolled */
-  .reset-confirm {
-    position: absolute; top: 100%; left: 0; right: 0;
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-    padding: 10px 28px;
-    background: var(--warn-bg); border-bottom: 1px solid var(--line);
-    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.08);
+  .topbar .text-button { padding-block: 0; white-space: nowrap; }
+  .topbar [hidden] { display: none; }
+  .topbar .lost-jump { color: var(--warn); }
+  .topbar .reset-button { color: var(--sub); }
+  .topbar .delivery { color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 32em; }
+  .topbar .delivery.is-warn { color: var(--warn); font-weight: 600; }
+  .topbar .delivery.is-done { color: var(--accent); }
+  .comments-toggle { display: none; }
+  @media (max-width: 999px) { .comments-toggle:not([hidden]) { display: inline; } }
+  .send-open {
+    font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 4px; padding: 1px 12px; cursor: pointer; white-space: nowrap;
+  }
+  @media (prefers-color-scheme: dark) { .send-open { color: #10131a; } }
+  .send-open:disabled { opacity: 0.45; cursor: default; }
+  /* The send form hangs under the bar over the report, the same wherever the page is scrolled */
+  .send-panel {
+    position: absolute; top: 100%; right: 0; width: min(520px, 100vw);
+    box-sizing: border-box;
+    padding: 14px 18px 16px;
+    background: var(--page); border: 1px solid var(--line); border-top: 0;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
     font-size: 14px;
   }
-  .reset-confirm[hidden] { display: none; }
-  .reset-confirm .reset-text { flex: 1 1 32em; margin: 0; color: var(--text); }
-  .reset-confirm .reset-actions { display: flex; gap: 8px; }
-  .reset-confirm button {
-    font: inherit; font-size: 14px; font-weight: 600;
-    border-radius: 4px; padding: 6px 14px; cursor: pointer;
+  .send-panel[hidden] { display: none; }
+  .send-panel label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .send-panel textarea, .comment-input {
+    display: block; box-sizing: border-box; width: 100%;
+    font: inherit; font-size: 14px; color: var(--text); background: var(--page);
+    border: 1px solid var(--line); border-radius: 4px;
+    padding: 7px 10px; resize: vertical; line-height: 1.6;
   }
-  .reset-confirm .reset-do { color: #fff; background: var(--warn); border: 1px solid var(--warn); }
-  @media (prefers-color-scheme: dark) { .reset-confirm .reset-do { color: #10131a; } }
-  .reset-confirm .reset-cancel { color: var(--text); background: var(--page); border: 1px solid var(--line); }
-  .reset-confirm button:disabled { opacity: 0.5; cursor: default; }
-  /* The chosen button shows, so a stray Enter is not a surprise */
-  .reset-confirm button:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .topbar .lost-jump[hidden] { display: none; }
+  .send-panel textarea { min-height: calc(3.2em + 16px); }
+  .send-panel textarea:focus, .comment-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .send-summary, .send-waiting { margin: 8px 0 0; color: var(--sub); }
+  .send-waiting.is-warn, .form-error { color: var(--warn); }
+  .send-actions, .comment-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 10px; }
+  .primary-button, .plain-button {
+    font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5;
+    border-radius: 4px; padding: 4px 14px; cursor: pointer;
+  }
+  .primary-button { color: #fff; background: var(--accent); border: 1px solid var(--accent); }
+  @media (prefers-color-scheme: dark) { .primary-button { color: #10131a; } }
+  .plain-button { color: var(--text); background: var(--page); border: 1px solid var(--line); }
+  .primary-button:disabled, .plain-button:disabled { opacity: 0.45; cursor: default; }
+  .form-error { margin: 8px 0 0; font-size: 13px; }
+  .form-error:empty { display: none; }
+  /* What the user has to act on: a row of its own under the bar, in full, wherever the page is scrolled */
+  .topbar { flex-wrap: wrap; }
+  .notice {
+    flex: 1 0 100%; order: 99;
+    margin: 10px -28px -10px; padding: 7px 28px;
+    background: var(--warn-bg); color: var(--warn); border-top: 1px solid var(--line);
+    font-size: 14px; line-height: 1.6; overflow-wrap: anywhere;
+  }
+  .notice:not([hidden]) ~ .notice { margin-top: 0; }
+  .notice[hidden] { display: none; }
+
+  /* ---- comments ---- */
+  /* What a comment is on: a yellow ground and an underline, unlike the blue tint of a changed block, so both show
+     when they fall on the same text */
+  .comment-mark {
+    background: var(--comment); border-bottom: 2px solid var(--comment-line);
+    color: inherit; cursor: pointer; border-radius: 1px;
+  }
+  .comment-mark.is-active { background: var(--comment-active); }
+  .comment-start {
+    position: absolute; z-index: 5;
+    font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5;
+    color: var(--text); background: var(--page);
+    border: 1px solid var(--line); border-radius: 4px; padding: 3px 10px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14); cursor: pointer; white-space: nowrap;
+  }
+  .comment-start[hidden] { display: none; }
+  .comment-start kbd { font: inherit; font-weight: 400; color: var(--sub); margin-left: 6px; }
+  .comments { position: relative; min-width: 0; padding: 28px 0 96px; }
+  .comments-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 6px; }
+  .comments-title { font-size: 14px; font-weight: 600; color: var(--sub); margin: 0; }
+  .comments-close { display: none; }
+  .comments-hint { font-size: 13px; color: var(--sub); line-height: 1.6; margin: 0 0 8px; }
+  .comments-hint:empty { display: none; }
+  .comment-cards { position: relative; }
+  .comment-card {
+    position: absolute; left: 0; right: 0;
+    box-sizing: border-box;
+    padding: 9px 12px 10px;
+    background: var(--page); border: 1px solid var(--line); border-radius: 6px;
+    font-size: 14px; line-height: 1.6;
+    transition: top 0.12s;
+  }
+  .comment-card.is-active { border-color: var(--comment-line); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1); z-index: 1; }
+  .comment-quote {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+    width: 100%; text-align: left;
+    font: inherit; font-size: 13px; line-height: 1.5; color: var(--sub);
+    background: none; border: 0; padding: 0; margin: 0 0 4px; cursor: pointer;
+  }
+  .comment-quote:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+  .comment-quote::before { content: "“"; }
+  .comment-quote::after { content: "”"; }
+  .comment-original { font-size: 12px; line-height: 1.5; color: var(--warn); margin: 0 0 4px; }
+  .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; cursor: text; border-radius: 3px; }
+  .comment-body:hover { background: var(--hover); }
+  .comment-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--sub); }
+  .comment-foot .comment-sent.is-sent { color: var(--accent); }
+  .comment-foot .text-button { font-size: 12px; color: var(--sub); }
+  .comment-foot .text-button:hover { color: var(--warn); }
+  .comment-input { min-height: calc(3.2em + 16px); margin-top: 2px; }
+  .comment-help { font-size: 12px; color: var(--sub); margin: 4px 0 0; }
+  /* Comments whose text is gone, gathered under the title of the report */
+  .lost-comments {
+    margin: 0 0 24px; padding: 12px 14px 14px;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--warn-bg);
+    scroll-margin-top: 56px;
+  }
+  .lost-comments h2 { margin: 0 0 4px; padding: 0; border: 0; font-size: 15px; color: var(--warn); }
+  .lost-comments .lost-hint { font-size: 13px; color: var(--sub); margin: 0 0 10px; max-width: none; }
+  .lost-comments .lost-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .lost-comments .comment-card { position: static; }
+  /* Narrow windows: the comments are a panel from the right, opened from the top bar or by clicking a comment */
+  @media (max-width: 999px) {
+    .comments {
+      position: fixed; z-index: 20; top: 0; right: 0; bottom: 0;
+      width: min(360px, 92vw); box-sizing: border-box;
+      padding: 14px 16px 40px; overflow-y: auto;
+      background: var(--bar-bg); border-left: 1px solid var(--line);
+      box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+      transform: translateX(105%); transition: transform 0.18s;
+    }
+    .comments.is-open { transform: none; }
+    .comments-close { display: inline; }
+    .comment-cards { display: grid; gap: 10px; }
+    .comment-card { position: static; }
+  }
 
   /* ---- states ---- */
   .message { max-width: 40em; margin: 64px auto; color: var(--sub); text-align: center; }
@@ -375,14 +409,23 @@
   <button type="button" class="text-button lost-jump" id="lost-jump" hidden></button>
   <button type="button" class="text-button changes-jump" id="changes-jump" hidden></button>
   <span class="status" id="status"></span>
-  <button type="button" class="text-button reset-button" id="reset" hidden></button>
-  <div class="reset-confirm" id="reset-confirm" role="alertdialog" aria-labelledby="reset-text" hidden>
-    <p class="reset-text" id="reset-text"></p>
-    <div class="reset-actions">
-      <button type="button" class="reset-do" id="reset-do" data-i18n="resetDo"></button>
-      <button type="button" class="reset-cancel" id="reset-cancel" data-i18n="resetCancel"></button>
+  <button type="button" class="text-button reset-button" id="reset" data-i18n="resetMarks" hidden></button>
+  <span class="delivery" id="delivery" aria-live="polite"></span>
+  <button type="button" class="text-button comments-toggle" id="comments-toggle" aria-controls="comments"></button>
+  <button type="button" class="send-open" id="send-open" data-i18n="sendToAi" aria-expanded="false" aria-controls="send-panel"></button>
+  <form class="send-panel" id="send-panel" hidden>
+    <label for="send-note" data-i18n="noteLabel"></label>
+    <textarea id="send-note" rows="2"></textarea>
+    <p class="send-summary" id="send-summary"></p>
+    <p class="send-waiting" id="send-waiting"></p>
+    <p class="form-error" id="send-error" role="alert"></p>
+    <div class="send-actions">
+      <button type="button" class="plain-button" id="send-cancel" data-i18n="cancel"></button>
+      <button type="submit" class="primary-button" id="send-do" data-i18n="send"></button>
     </div>
-  </div>
+  </form>
+  <p class="notice" id="comments-error" role="alert" hidden></p>
+  <p class="notice" id="delivery-notice" aria-live="polite" hidden></p>
 </header>
 <div class="shell">
   <nav class="toc" id="toc" hidden>
@@ -390,7 +433,16 @@
     <ol id="toc-list"></ol>
   </nav>
   <main class="report" id="report"><p class="message" data-i18n="loading"></p></main>
+  <aside class="comments" id="comments" aria-labelledby="comments-title">
+    <div class="comments-head">
+      <h2 class="comments-title" id="comments-title"></h2>
+      <button type="button" class="text-button comments-close" id="comments-close" data-i18n="close"></button>
+    </div>
+    <p class="comments-hint" id="comments-hint"></p>
+    <div class="comment-cards" id="comment-cards"></div>
+  </aside>
 </div>
+<button type="button" class="comment-start" id="comment-start" hidden></button>
 <script src="enterKey.js"></script>
 <script>
 "use strict";
@@ -404,46 +456,52 @@ const STRINGS = {
     openedAt: (time) => `${time} 更新のファイル`,
     missing: "ファイルが見つかりません（移動か削除されました）。最後に読んだ内容を表示しています",
     renderFailed: (e) => `書き換わった内容を表示できませんでした。読み直しを続けます: ${e}`,
-    reset: "やり取りと印をリセット",
     resetMarks: "変わった所の印を消す",
-    resetAsk: (n) => `このレポートの AI とのやり取り ${n} 件と、変わった所の印を消します。元に戻せません。レポートの中身は変わりません。`,
-    resetNotTaken: (n) => `AI がまだ受け取っていないメッセージ ${n} 件は、AI に届かなくなります。`,
-    resetWorking: (n) => `AI が作業中のやり取りが ${n} 件あります。この後の AI の返事は出ません。`,
-    resetDo: "消す",
-    resetCancel: "やめる",
-    resetDone: "やり取りと印を消しました",
     marksCleared: "変わった所の印を消しました",
-    resetFailed: (e) => `消せませんでした: ${e}`,
     more: "続きを読む",
     less: "閉じる",
+    close: "閉じる",
     barScale: (max) => `棒の長さは、この一覧で最大の ${max} に対する割合`,
     columnScale: "棒の長さは、この列で最大の値に対する割合",
     openAll: "内訳をすべて開く",
     closeAll: "内訳をすべて閉じる",
-    ask: "AI と直す",
-    conversation: (n) => `AI とのやり取り（${n}）`,
-    hideConversation: "やり取りを閉じる",
-    you: "あなた",
-    ai: "AI",
-    placeholder: "このセクションの直し方か、聞きたいことを書く（例: 表に合計の行を足して）。Enter で送る、Shift+Enter で改行",
-    rowPlaceholder: "この項目の直し方か、聞きたいことを書く（例: テストを 0.5 人日に減らして）。Enter で送る、Shift+Enter で改行",
+    comment: "コメント",
+    commentsTitle: (n) => (n === 0 ? "コメント" : `コメント（${n}）`),
+    commentsToggle: (n) => `コメント ${n}`,
+    hintEmpty: "本文の文を選ぶと、コメントを付けられます。書いたコメントは「AI に送る」でまとめて AI に届きます",
+    hintUnnamed: "この窓には名前が無いので、AI には送れません。名前付きの窓（--target）で開くと送れます",
+    commentPlaceholder: "コメントを書く。Enter で保存、Shift+Enter で改行",
+    commentHelp: "Enter で保存 ・ Esc でやめる",
+    save: "保存",
+    cancel: "やめる",
+    delete: "消す",
+    reattach: "今の選択に付け直す",
+    reattachHint: "付け直すには、先に本文の文を選んでください",
+    sentAt: (time) => `送信済み ${time}`,
+    notSent: "まだ送っていません",
+    originalText: (q) => `元の文: ${q}`,
+    lostTitle: (n) => `場所を失ったコメント（${n}）`,
+    lostHint: "レポートが書き換わって、コメントを付けた文が見つからなくなりました。本文の文を選んで付け直すか、消してください",
+    lostJump: (n) => `場所を失ったコメント ${n} 件 — 見る`,
+    saveFailed: (e) => `保存できませんでした: ${e}`,
+    selectionGone: "選んだ文がレポートから無くなりました。もう一度選んでください",
+    commentsUnreadable: (path) => `コメントのファイルを読めません。上書きしないので、中身を確かめてください: ${path}`,
+    sendToAi: "AI に送る",
+    noteLabel: "AI への一言（なくても送れます）",
+    notePlaceholder: "例: コメントの所を直して。全体を短く",
     send: "送る",
     sending: "送っています…",
-    waiting: "AI が受け取り待ちです。送るとすぐ届きます",
-    notWaiting: "AI は今、受け取り待ちではありません。送った内容は保存されます。AI との会話で「reportboard を見て」と伝えると届きます",
-    awaitingReply: "送りました。AI の返事はここに出ます",
-    sentNotWaiting: "送りました（保存済み）。AI は今、受け取り待ちではありません。AI との会話で「reportboard を見て」と伝えると届きます",
-    notTaken: "AI はまだ受け取っていません",
-    taken: (time) => `AI が受け取りました ${time}`,
-    received: "受け取りました。返事を書いています",
-    stillWorking: "作業を続けています",
-    working: "AI が作業中です。続けて書いた内容も保存され、AI に届きます",
+    sendSummary: (n, fresh) => (n === 0 ? "コメントはありません。一言だけを送ります" : `コメント ${n} 件を送ります${fresh < n ? `（まだ送っていない物 ${fresh} 件）` : ""}`),
+    nothingToSend: "コメントも一言も無いので、送る物がありません",
+    unnamedSend: "名前付きの窓（--target）で開くと送れます",
+    waiting: "AI は受け取り待ちです。送るとすぐ届きます",
+    notWaiting: "AI は今、受け取り待ちではありません。送った物は残り、AI が受け取りを始めると届きます",
+    sentWaiting: (time) => `AI に送りました ${time}`,
+    sentNotWaiting: "AI は受け取り待ちではありません（送った物は残っています）。AI との会話で「reportboard を見て」と伝えると届きます",
+    received: (time) => `AI が受け取りました ${time}`,
     sendFailed: (e) => `送れませんでした: ${e}`,
-    orphans: "見出しが見つからないやり取り",
-    orphansHint: "レポートが書き換わって、やり取りを始めた見出しが無くなりました。ここで続けられます",
-    lostJump: (n) => `見出しが見つからないやり取り ${n} 件 — 見る`,
-    orphanOrigin: (h) => `元の場所: ${h}`,
-    rowGone: (h) => `元の場所: ${h}（この項目は今のレポートにありません）`,
+    sentButNotMarked: "送りましたが、コメントに送った印を付けられませんでした",
+    reportMissing: "レポートのファイルが見つからないので送れません",
   },
   en: {
     loading: "Loading…",
@@ -454,46 +512,52 @@ const STRINGS = {
     openedAt: (time) => `File updated ${time}`,
     missing: "The file is gone (moved or deleted). Showing what was last read",
     renderFailed: (e) => `Could not show the new version; still trying: ${e}`,
-    reset: "Reset conversations and marks",
     resetMarks: "Clear the change marks",
-    resetAsk: (n) => `This deletes the ${n} conversation${n === 1 ? "" : "s"} with the AI on this report and the change marks. It cannot be undone. The report itself does not change.`,
-    resetNotTaken: (n) => `${n} message${n === 1 ? "" : "s"} the AI has not taken yet will not reach it.`,
-    resetWorking: (n) => `The AI is working on ${n} of them. Its replies will not be shown.`,
-    resetDo: "Delete",
-    resetCancel: "Cancel",
-    resetDone: "Deleted the conversations and marks",
     marksCleared: "Cleared the change marks",
-    resetFailed: (e) => `Could not delete: ${e}`,
     more: "Read more",
     less: "Show less",
+    close: "Close",
     barScale: (max) => `Bars show each value against the largest in this list (${max})`,
     columnScale: "Bars show each value against the largest in this column",
     openAll: "Open all details",
     closeAll: "Close all details",
-    ask: "Edit with AI",
-    conversation: (n) => `Conversation with the AI (${n})`,
-    hideConversation: "Hide the conversation",
-    you: "You",
-    ai: "AI",
-    placeholder: "Say how to change this section, or ask about it (e.g. add a total row to the table). Enter to send, Shift+Enter for a new line",
-    rowPlaceholder: "Say how to change this item, or ask about it (e.g. cut the tests to 0.5 days). Enter to send, Shift+Enter for a new line",
+    comment: "Comment",
+    commentsTitle: (n) => (n === 0 ? "Comments" : `Comments (${n})`),
+    commentsToggle: (n) => `Comments ${n}`,
+    hintEmpty: "Select text in the report to comment on it. \"Send to AI\" sends all your comments to the AI at once",
+    hintUnnamed: "This window has no name, so it cannot send to the AI. Open the report in a named window (--target) to send",
+    commentPlaceholder: "Write a comment. Enter to save, Shift+Enter for a new line",
+    commentHelp: "Enter to save · Esc to cancel",
+    save: "Save",
+    cancel: "Cancel",
+    delete: "Delete",
+    reattach: "Attach to selection",
+    reattachHint: "Select text in the report first",
+    sentAt: (time) => `Sent ${time}`,
+    notSent: "Not sent yet",
+    originalText: (q) => `Was: ${q}`,
+    lostTitle: (n) => `Comments that lost their place (${n})`,
+    lostHint: "The report changed and the text these comments were on is gone. Select text in the report to attach one again, or delete it",
+    lostJump: (n) => `${n} comment${n === 1 ? "" : "s"} lost their place — show`,
+    saveFailed: (e) => `Could not save: ${e}`,
+    selectionGone: "The selected text is no longer in the report. Select it again",
+    commentsUnreadable: (path) => `The comments file cannot be read. It is left as it is; check its contents: ${path}`,
+    sendToAi: "Send to AI",
+    noteLabel: "A note to the AI (optional)",
+    notePlaceholder: "e.g. Fix what I commented on. Make it shorter",
     send: "Send",
     sending: "Sending…",
+    sendSummary: (n, fresh) => (n === 0 ? "No comments. Only the note is sent" : `Sends ${n} comment${n === 1 ? "" : "s"}${fresh < n ? ` (${fresh} not sent before)` : ""}`),
+    nothingToSend: "There is nothing to send: no comments and no note",
+    unnamedSend: "Open the report in a named window (--target) to send",
     waiting: "The AI is waiting. What you send reaches it right away",
-    notWaiting: "The AI is not waiting right now. What you send is kept; tell the AI \"check reportboard\" in your conversation to deliver it",
-    awaitingReply: "Sent. The AI's reply will appear here",
-    sentNotWaiting: "Sent (saved). The AI is not waiting right now; tell the AI \"check reportboard\" in your conversation to deliver it",
-    notTaken: "The AI has not taken this yet",
-    taken: (time) => `The AI took this at ${time}`,
-    received: "Got it. Writing a reply",
-    stillWorking: "Still working on it",
-    working: "The AI is working on it. What you add is kept and reaches the AI",
+    notWaiting: "The AI is not waiting right now. What you send is kept and reaches it when it starts receiving",
+    sentWaiting: (time) => `Sent to the AI at ${time}`,
+    sentNotWaiting: "The AI is not waiting (what you sent is kept). Tell the AI \"check reportboard\" in your conversation to deliver it",
+    received: (time) => `The AI took it at ${time}`,
     sendFailed: (e) => `Could not send: ${e}`,
-    orphans: "Conversations whose heading is gone",
-    orphansHint: "The report changed and the heading these were started on is gone. You can carry on here",
-    lostJump: (n) => `${n} conversation${n === 1 ? "" : "s"} whose heading is gone — show`,
-    orphanOrigin: (h) => `Started on: ${h}`,
-    rowGone: (h) => `Started on: ${h} (this item is no longer in the report)`,
+    sentButNotMarked: "Sent, but the comments could not be marked as sent",
+    reportMissing: "The report file is gone, so nothing can be sent",
   },
 };
 const params = new URLSearchParams(location.search);
@@ -502,6 +566,7 @@ const lang = params.get("lang") === "ja" || (params.get("lang") === null && navi
 const T = STRINGS[lang];
 document.documentElement.lang = lang;
 for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = T[el.dataset.i18n];
+const isMac = /Mac/.test(navigator.platform);
 
 const $report = document.getElementById("report");
 const $toc = document.getElementById("toc");
@@ -518,18 +583,27 @@ function setStatus(text, kind) {
   $status.className = "status" + (kind ? ` is-${kind}` : "");
 }
 
+function flashStatus(text) {
+  setStatus(text, "fresh");
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => setStatus(T.openedAt(timeOf(shownModifiedAt))), 4000);
+}
+
 // Rows are keyed by their name, so the ones the user opened stay open when the file is reloaded
 function openRowKeys() {
   return new Set([...document.querySelectorAll(".ledger-row.is-open .ledger-name")].map((el) => el.textContent));
 }
 
+// The report's text as the window process made it (lib/reportText.ts): a selection's quote and context are taken from it
+let reportText = "";
+
 function render(report, { keepOpen }) {
   document.getElementById("file").textContent = report.name;
   document.getElementById("dir").textContent = report.dir;
   document.title = report.title ?? report.name;
-  const focusedKey = document.activeElement?.closest?.(".thread")?.dataset.key ?? null;
-  const focusedThread = document.activeElement?.closest?.(".thread")?._threadId ?? null;
   $report.innerHTML = report.html;
+  reportText = report.text ?? "";
+  target = report.target ?? null;
 
   $tocList.replaceChildren(
     ...report.headings.map((h) => {
@@ -543,8 +617,8 @@ function render(report, { keepOpen }) {
   );
   $toc.hidden = report.headings.length < 2;
 
-  // Every row gets its open/close button here, short ones too: "Edit with AI" can make a row openable later.
-  // measureRows decides whether it is shown
+  // Every row gets its open/close button here; measureRows decides whether it is shown.
+  // What the page adds is marked data-ui, so it is not counted as the report's text
   for (const row of document.querySelectorAll(".ledger-row")) {
     const body = row.querySelector(".ledger-body");
     if (body) {
@@ -556,6 +630,7 @@ function render(report, { keepOpen }) {
     const more = document.createElement("button");
     more.type = "button";
     more.className = "ledger-more";
+    more.dataset.ui = "";
     row.append(more);
     setRowOpen(row, keepOpen.has(row.querySelector(".ledger-name").textContent));
   }
@@ -566,6 +641,7 @@ function render(report, { keepOpen }) {
   for (const ledger of document.querySelectorAll(".ledger")) {
     const tools = document.createElement("div");
     tools.className = "ledger-tools";
+    tools.dataset.ui = "";
     const scale = document.createElement("span");
     scale.className = "ledger-scale";
     if (ledger.dataset.max) {
@@ -582,329 +658,9 @@ function render(report, { keepOpen }) {
     tools.append(scale, all);
     ledger.before(tools);
   }
-  sections = report.sections;
-  canTalk = report.canTalk;
-  buildThreadPanels();
-  renderThreads(report.threads);
-  if (focusedKey !== null) {
-    // The conversation being typed in keeps the focus, also when it moved to another box
-    const panel =
-      [...document.querySelectorAll(".thread")].find((p) => focusedThread !== null && p._threadId === focusedThread) ??
-      document.querySelector(`.thread[data-key="${CSS.escape(focusedKey)}"]`);
-    panel?.querySelector("textarea")?.focus();
-  }
   measureRows();
   updateCurrentSection();
 }
-
-// ---------------- Conversations with the AI ----------------
-let sections = [];
-let canTalk = false;
-let threads = [];
-let aiWaiting = false;
-// Kept across re-renders: what the user is typing, which panels are open, and where the focus was
-const drafts = new Map();
-const openPanels = new Set();
-const seenPanels = new Set();
-
-function panelKey(section) {
-  const key = `h${section.level}:${section.occurrence}:${section.text}`;
-  return section.row ? `${key}|row:${section.row.occurrence}:${section.row.name}` : key;
-}
-
-function makeAskButton(key) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "edit-with-ai";
-  button.dataset.key = key;
-  return button;
-}
-
-function buildThreadPanels() {
-  document.getElementById("orphans")?.remove();
-  for (const section of sections) {
-    if (section.row) {
-      // A breakdown row: the button closes its details, and the conversation takes the width of the row
-      const row = document.getElementById(section.id);
-      if (!row || !canTalk) continue;
-      let body = row.querySelector(".ledger-body");
-      if (!body) {
-        body = document.createElement("div");
-        body.className = "ledger-body";
-        row.querySelector(".ledger-name").after(body);
-      }
-      const key = panelKey(section);
-      body.append(makeAskButton(key));
-      row.append(makePanel({ key, section, threadId: null }));
-      continue;
-    }
-    const heading = document.getElementById(section.id);
-    if (!heading) continue;
-    // The heading is a flex row; its text stays one item whether or not the button is added
-    const text = document.createElement("span");
-    text.className = "heading-text";
-    text.append(...heading.childNodes);
-    heading.append(text);
-    if (!canTalk) continue;
-    heading.append(makeAskButton(panelKey(section)));
-    heading.after(makePanel({ key: panelKey(section), section, threadId: null }));
-  }
-}
-
-function makePanel({ key, section, threadId, origin }) {
-  const panel = document.createElement("div");
-  panel.className = "thread";
-  panel.dataset.key = key;
-  panel.hidden = !openPanels.has(key);
-  if (origin) {
-    const p = document.createElement("p");
-    p.className = "thread-origin";
-    p.textContent = T.orphanOrigin(origin);
-    panel.append(p);
-  }
-  const list = document.createElement("ol");
-  list.className = "thread-messages";
-  const composer = document.createElement("form");
-  composer.className = "composer";
-  const box = document.createElement("textarea");
-  box.rows = 1;
-  box.placeholder = section.row ? T.rowPlaceholder : T.placeholder;
-  box.value = drafts.get(key) ?? "";
-  // Kept under the thread too, so a draft follows a conversation that moves to another box when the report changes
-  box.addEventListener("input", () => {
-    drafts.set(key, box.value);
-    if (panel._threadId) drafts.set(`thread:${panel._threadId}`, box.value);
-  });
-  // Enter sends, Shift+Enter starts a new line. The Enter that confirms IME input does not send (enterKey.js)
-  window.EnterKey.onPlainEnter(box, () => composer.requestSubmit());
-  const send = document.createElement("button");
-  send.type = "submit";
-  send.className = "send-button";
-  send.textContent = T.send;
-  const status = document.createElement("p");
-  status.className = "composer-status";
-  status.setAttribute("aria-live", "polite");
-  composer.append(box, send, status);
-  composer.addEventListener("submit", (event) => {
-    event.preventDefault();
-    sendFrom(panel);
-  });
-  panel.append(list, composer);
-  panel._section = section;
-  panel._threadId = threadId;
-  return panel;
-}
-
-async function sendFrom(panel) {
-  const box = panel.querySelector("textarea");
-  const text = box.value.trim();
-  if (text === "") return;
-  const button = panel.querySelector(".send-button");
-  const status = panel.querySelector(".composer-status");
-  button.disabled = true;
-  status.className = "composer-status";
-  status.textContent = T.sending;
-  try {
-    const result = await window.__reportboardSend({ threadId: panel._threadId, section: panel._section, text });
-    if (!result.ok) throw new Error(result.error);
-    panel._threadId = result.threadId;
-    box.value = "";
-    drafts.delete(panel.dataset.key);
-    drafts.delete(`thread:${panel._threadId}`);
-    status.textContent = "";
-    renderThreads(result.threads);
-  } catch (error) {
-    status.className = "composer-status is-error";
-    status.textContent = T.sendFailed(error?.message ?? error);
-  } finally {
-    button.disabled = false;
-  }
-}
-
-// Where a thread came from, for the boxes shown away from their own section
-function originOf(thread) {
-  const place = thread.heading.row ? `${thread.heading.text} › ${thread.heading.row.name}` : thread.heading.text;
-  return thread.placement === "moved" ? T.rowGone(place) : T.orphanOrigin(place);
-}
-
-// A box for one thread shown apart from a section's own box: it keeps the key of the thread wherever it is shown,
-// so what the user is typing and whether it is open follow the thread
-function threadPanel(thread) {
-  const key = `thread:${thread.id}`;
-  let panel = document.querySelector(`.thread[data-key="${CSS.escape(key)}"]`);
-  if (!panel) {
-    openPanels.add(key);
-    panel = makePanel({ key, section: thread.heading, threadId: thread.id, origin: originOf(thread) });
-  }
-  panel.querySelector(".thread-origin").textContent = originOf(thread);
-  return panel;
-}
-
-// No conversation is ever left out of the window (docs/design.md "セクションごとに AI とやり取りする"):
-// - a section's own box shows the first thread placed on it
-// - other threads placed on it (a row that is gone, shown under its heading; a second conversation on the same
-//   section) get boxes of their own right after it, saying where they started
-// - threads whose heading is gone too go to a box near the top of the report, and the top bar says how many there are
-function renderThreads(next) {
-  threads = next ?? [];
-  if (!canTalk) {
-    updateReset();
-    return;
-  }
-  const own = new Map();
-  const extra = new Map();
-  const lost = [];
-  for (const thread of threads) {
-    if (thread.sectionId === null) lost.push(thread);
-    else if (thread.placement !== "moved" && !own.has(thread.sectionId)) own.set(thread.sectionId, thread);
-    else extra.set(thread.sectionId, [...(extra.get(thread.sectionId) ?? []), thread]);
-  }
-  const shown = new Set();
-  for (const section of sections) {
-    const panel = document.querySelector(`.thread[data-key="${CSS.escape(panelKey(section))}"]`);
-    if (!panel) continue;
-    fillPanel(panel, own.get(section.id) ?? null);
-    let after = panel;
-    for (const thread of extra.get(section.id) ?? []) {
-      const box = threadPanel(thread);
-      after.after(box);
-      after = box;
-      shown.add(box);
-      fillPanel(box, thread);
-    }
-  }
-
-  let box = document.getElementById("orphans");
-  if (lost.length === 0) {
-    box?.remove();
-  } else {
-    if (!box) {
-      box = document.createElement("section");
-      box.id = "orphans";
-      box.className = "orphans";
-      const h = document.createElement("h2");
-      h.textContent = T.orphans;
-      const hint = document.createElement("p");
-      hint.className = "orphans-hint";
-      hint.textContent = T.orphansHint;
-      box.append(h, hint);
-    }
-    // Near the top, under the title, where it is seen without scrolling through the report
-    const title = $report.querySelector(":scope > h1.report-title");
-    if (box.parentElement !== $report) {
-      if (title) title.after(box);
-      else $report.prepend(box);
-    }
-    for (const thread of lost) {
-      const panel = threadPanel(thread);
-      box.append(panel);
-      shown.add(panel);
-      fillPanel(panel, thread);
-    }
-  }
-  // Boxes of threads that are now in their section's own box again
-  for (const panel of document.querySelectorAll('.thread[data-key^="thread:"]')) if (!shown.has(panel)) panel.remove();
-  $lostJump.hidden = lost.length === 0;
-  if (lost.length > 0) $lostJump.textContent = T.lostJump(lost.length);
-  updateWaiting();
-  updateReset();
-}
-
-function fillPanel(panel, thread) {
-  const key = panel.dataset.key;
-  // A section's own box without a thread starts a new one: the thread it showed before may have moved to another box
-  panel._threadId = thread?.id ?? (key.startsWith("thread:") ? panel._threadId : null);
-  const textarea = panel.querySelector("textarea");
-  if (textarea.value === "" && panel._threadId && drafts.has(`thread:${panel._threadId}`)) textarea.value = drafts.get(`thread:${panel._threadId}`);
-  const messages = thread?.messages ?? [];
-  panel._state = thread?.state ?? null;
-  if (messages.length > 0 && !seenPanels.has(key)) {
-    // A section that already has a conversation shows it, once; after that the user decides
-    openPanels.add(key);
-    seenPanels.add(key);
-    const row = panel.closest(".ledger-row");
-    if (row) setRowOpen(row, true);
-  }
-  panel.hidden = !openPanels.has(key);
-  const list = panel.querySelector(".thread-messages");
-  // A reply that makes the box taller would push the input below the window; keep it in view if any of it was
-  // (not only if all of it was: the status line under the box can already reach past the bottom edge)
-  const composer = panel.querySelector(".composer");
-  const before = panel.hidden ? null : composer.getBoundingClientRect();
-  const wasInView = before !== null && before.height > 0 && before.top < window.innerHeight && before.bottom > 0;
-  // Each message the AI has not answered yet says whether the AI has taken it, so messages sent one after another
-  // each show what became of them
-  const lastAi = messages.findLastIndex((m) => m.from === "ai");
-  const items = messages.map((m, i) => ({
-    ...m,
-    continued: m.from === "ai" && messages[i - 1]?.from === "ai",
-    note: m.from !== "user" || i < lastAi ? null : m.receivedAt ? { text: T.taken(timeOf(Date.parse(m.receivedAt))), unread: false } : { text: T.notTaken, unread: true },
-  }));
-  // Under the latest reply while the AI is still at it; it joins the AI's replies right above it
-  if (panel._state === "received" || panel._state === "working") {
-    const last = messages[messages.length - 1];
-    const working = panel._state === "working";
-    items.push({ from: "ai", text: working ? T.stillWorking : T.received, at: working ? null : last.receivedAt, continued: working, pending: true });
-  }
-  list.replaceChildren(
-    ...items.map((m) => {
-      const li = document.createElement("li");
-      li.className = `message-item from-${m.from}${m.continued ? " is-continued" : ""}${m.pending ? " is-pending" : ""}`;
-      const head = document.createElement("div");
-      head.className = "message-head";
-      const from = document.createElement("span");
-      from.className = "message-from";
-      from.textContent = m.from === "ai" ? T.ai : T.you;
-      const at = document.createElement("time");
-      at.textContent = m.at === null ? "" : timeOf(Date.parse(m.at));
-      head.append(from, at);
-      const text = document.createElement("div");
-      text.className = "message-text";
-      text.textContent = m.text;
-      if (m.pending) {
-        const dots = document.createElement("span");
-        dots.className = "pending-dots";
-        dots.setAttribute("aria-hidden", "true");
-        text.append(dots);
-      }
-      li.append(head, text);
-      if (m.note) {
-        const note = document.createElement("div");
-        note.className = `message-note${m.note.unread ? " is-unread" : ""}`;
-        note.textContent = m.note.text;
-        li.append(note);
-      }
-      return li;
-    }),
-  );
-  list.scrollTop = list.scrollHeight;
-  if (wasInView && !panel.hidden) {
-    const overflow = composer.getBoundingClientRect().bottom - window.innerHeight;
-    if (overflow > 0) window.scrollBy(0, overflow + 12);
-  }
-  const button = document.querySelector(`.edit-with-ai[data-key="${CSS.escape(key)}"]`);
-  if (button) button.textContent = panel.hidden ? (messages.length > 0 ? T.conversation(messages.length) : T.ask) : T.hideConversation;
-}
-
-function updateWaiting() {
-  for (const panel of document.querySelectorAll(".thread")) {
-    const status = panel.querySelector(".composer-status");
-    if (status.classList.contains("is-error") || status.textContent === T.sending) continue;
-    status.textContent = panel._state === "sent" ? (aiWaiting ? T.awaitingReply : T.sentNotWaiting) : panel._state === "received" || panel._state === "working" ? T.working : aiWaiting ? T.waiting : T.notWaiting;
-  }
-}
-
-document.addEventListener("click", (event) => {
-  const button = event.target.closest(".edit-with-ai");
-  if (!button) return;
-  const panel = document.querySelector(`.thread[data-key="${CSS.escape(button.dataset.key)}"]`);
-  if (!panel) return;
-  const key = panel.dataset.key;
-  if (openPanels.has(key)) openPanels.delete(key);
-  else openPanels.add(key);
-  renderThreads(threads);
-  if (!panel.hidden) panel.querySelector("textarea").focus();
-});
 
 // A row can be opened only when its details are longer than the two lines shown
 function measureRows() {
@@ -915,10 +671,8 @@ function measureRows() {
     row.classList.remove("is-open");
     const clipped = (text !== null && text.scrollHeight > text.clientHeight + 1) || name.scrollHeight > name.clientHeight + 1;
     if (wasOpen) row.classList.add("is-open");
-    // A row with "Edit with AI" opens to show the button even when its details fit
-    const canOpen = clipped || row.querySelector(".edit-with-ai") !== null;
-    row.classList.toggle("has-more", canOpen);
-    setRowOpen(row, wasOpen && canOpen);
+    row.classList.toggle("has-more", clipped);
+    setRowOpen(row, wasOpen && clipped);
   }
   for (const tools of document.querySelectorAll(".ledger-tools")) {
     const rows = [...tools.nextElementSibling.querySelectorAll(".ledger-row.has-more")];
@@ -949,15 +703,17 @@ document.addEventListener("click", (event) => {
     const open = !rows.every((r) => r.classList.contains("is-open"));
     for (const row of rows) setRowOpen(row, open);
     measureRows();
+    layoutCards();
     return;
   }
-  // The button and the conversation inside a row do not open or close it
-  if (event.target.closest(".edit-with-ai, .thread")) return;
+  // Clicking commented text brings its comment forward instead of opening or closing the row
+  if (event.target.closest(".comment-mark")) return;
   const row = event.target.closest(".ledger-row.has-more");
   // Selecting text inside a row should not toggle it
   if (row && String(window.getSelection()).length === 0) {
     setRowOpen(row, !row.classList.contains("is-open"));
     measureRows();
+    layoutCards();
   }
 });
 
@@ -974,40 +730,691 @@ function updateCurrentSection() {
   for (const a of links) a.classList.toggle("is-current", a === current);
 }
 window.addEventListener("scroll", updateCurrentSection, { passive: true });
-// Opening a conversation or a row changes the page's height without a scroll
-new ResizeObserver(updateCurrentSection).observe(document.body);
+// Opening a row changes the page's height without a scroll
+new ResizeObserver(() => {
+  updateCurrentSection();
+  layoutCards();
+}).observe(document.body);
 let resizeTimer = null;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(measureRows, 100);
+  resizeTimer = setTimeout(() => {
+    measureRows();
+    layoutCards();
+  }, 100);
 });
+
+// ---------------- Positions in the report's text ----------------
+// The window process gives each block of the report data-o, its position in the report's text. A point on the page is
+// the innermost such block plus the characters before it inside the block (what the page added, data-ui, not counted)
+
+// Every text node of the report with its position, in document order. Text outside any block (the whitespace
+// between them) has none
+function textNodes() {
+  const found = [];
+  const counted = new Map();
+  const walker = document.createTreeWalker($report, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node.parentElement.closest("[data-ui]")) continue;
+    const blocks = [];
+    for (let el = node.parentElement.closest("[data-o]"); el !== null && $report.contains(el); el = el.parentElement.closest("[data-o]")) blocks.push(el);
+    if (blocks.length === 0) continue;
+    const inner = blocks[0];
+    found.push({ node, start: Number(inner.dataset.o) + (counted.get(inner) ?? 0) });
+    for (const block of blocks) counted.set(block, (counted.get(block) ?? 0) + node.data.length);
+  }
+  return found;
+}
+
+// A DOM point (container, offset) as a position in the report's text. side: which way to look when the point is
+// between blocks
+function positionOf(nodes, container, offset, side) {
+  if (container.nodeType === Node.TEXT_NODE) {
+    const entry = nodes.find((n) => n.node === container);
+    if (entry) return entry.start + offset;
+  }
+  // An element point or text between blocks: the nearest text in that direction
+  const probe = document.createRange();
+  probe.setStart(container, offset);
+  if (side === "start") {
+    const next = nodes.find((n) => probe.comparePoint(n.node, 0) >= 0);
+    return next ? next.start : null;
+  }
+  const before = nodes.filter((n) => probe.comparePoint(n.node, n.node.data.length) <= 0).pop();
+  return before ? before.start + before.node.data.length : null;
+}
+
+// The current selection inside the report, as { start, end, quote, prefix, suffix }, or null
+function selectionNow() {
+  const sel = window.getSelection();
+  if (sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  if (!$report.contains(range.commonAncestorContainer) || range.commonAncestorContainer.parentElement?.closest?.("[data-ui]")) return null;
+  const nodes = textNodes();
+  const start = positionOf(nodes, range.startContainer, range.startOffset, "start");
+  const end = positionOf(nodes, range.endContainer, range.endOffset, "end");
+  if (start === null || end === null || end <= start) return null;
+  const quote = reportText.slice(start, end);
+  if (quote.trim() === "") return null;
+  return { start, end, quote, prefix: reportText.slice(Math.max(0, start - 32), start), suffix: reportText.slice(end, end + 32) };
+}
+
+// Wrap the text of each placed comment in <mark>. Overlapping comments share a mark (data-comments lists them)
+function paintMarks() {
+  for (const mark of [...$report.querySelectorAll("mark.comment-mark")]) {
+    const parent = mark.parentNode;
+    mark.replaceWith(...mark.childNodes);
+    parent.normalize();
+  }
+  const placed = comments.filter((c) => !c.lost);
+  if (placed.length === 0) return;
+  for (const { node, start } of textNodes()) {
+    const end = start + node.data.length;
+    const cuts = new Set([start, end]);
+    for (const c of placed) {
+      if (c.start > start && c.start < end) cuts.add(c.start);
+      if (c.end > start && c.end < end) cuts.add(c.end);
+    }
+    const points = [...cuts].sort((a, b) => a - b);
+    const pieces = [];
+    let current = node;
+    let from = start;
+    for (const cut of points.slice(1, -1)) {
+      const tail = current.splitText(cut - from);
+      pieces.push({ node: current, from, to: cut });
+      current = tail;
+      from = cut;
+    }
+    pieces.push({ node: current, from, to: end });
+    for (const piece of pieces) {
+      const ids = placed.filter((c) => c.start <= piece.from && piece.to <= c.end).map((c) => c.id);
+      if (ids.length === 0 || piece.node.data.trim() === "") continue;
+      const mark = document.createElement("mark");
+      mark.className = "comment-mark";
+      mark.dataset.comments = ids.join(" ");
+      piece.node.replaceWith(mark);
+      mark.append(piece.node);
+    }
+  }
+  showActive();
+}
+
+function marksOf(id) {
+  return [...$report.querySelectorAll("mark.comment-mark")].filter((m) => m.dataset.comments.split(" ").includes(id));
+}
+
+// ---------------- Comments ----------------
+let comments = [];
+let target = null;
+let commentsError = null;
+let activeId = null;
+// The comment being written ({ selection, text, error }) and the one being changed ({ id, text, error }). Kept across
+// re-renders, so nothing typed is lost when the report or the comments change
+let draft = null;
+let editing = null;
+const $cards = document.getElementById("comment-cards");
+const $comments = document.getElementById("comments");
+const $commentsTitle = document.getElementById("comments-title");
+const $commentsHint = document.getElementById("comments-hint");
+const $commentsToggle = document.getElementById("comments-toggle");
+const $commentsError = document.getElementById("comments-error");
+const $lostJump = document.getElementById("lost-jump");
+const $start = document.getElementById("comment-start");
+const narrow = window.matchMedia("(max-width: 999px)");
+
+function setComments(next) {
+  comments = next.comments ?? comments;
+  commentsError = next.commentsError ?? null;
+  if ("delivery" in next) delivery = next.delivery;
+  if (activeId !== null && !comments.some((c) => c.id === activeId)) activeId = null;
+  if (editing !== null && !comments.some((c) => c.id === editing.id)) editing = null;
+  $commentsError.hidden = commentsError === null;
+  $commentsError.textContent = commentsError === null ? "" : T.commentsUnreadable(commentsError.path);
+  paintMarks();
+  renderCards();
+  updateDelivery();
+}
+
+function renderCards() {
+  const placed = comments.filter((c) => !c.lost);
+  const lost = comments.filter((c) => c.lost);
+  $commentsTitle.textContent = T.commentsTitle(comments.length);
+  $commentsToggle.textContent = T.commentsToggle(comments.length);
+  $commentsHint.textContent = target === null ? T.hintUnnamed : comments.length === 0 && draft === null ? T.hintEmpty : "";
+  const focused = document.activeElement;
+  const refocus = focused?.closest?.(".comment-card")?.dataset.key ?? null;
+  const caret = focused?.tagName === "TEXTAREA" ? [focused.selectionStart, focused.selectionEnd] : null;
+
+  const cards = placed.map((c) => buildCard(c));
+  if (draft !== null) cards.push(buildDraftCard());
+  $cards.replaceChildren(...cards);
+
+  document.getElementById("lost-comments")?.remove();
+  if (lost.length > 0) {
+    const box = document.createElement("section");
+    box.className = "lost-comments";
+    box.id = "lost-comments";
+    box.dataset.ui = "";
+    const h = document.createElement("h2");
+    h.textContent = T.lostTitle(lost.length);
+    const hint = document.createElement("p");
+    hint.className = "lost-hint";
+    hint.textContent = T.lostHint;
+    const list = document.createElement("div");
+    list.className = "lost-list";
+    list.append(...lost.map((c) => buildCard(c)));
+    box.append(h, hint, list);
+    // Under the title, so it is seen first however long the report is
+    const title = $report.querySelector("h1.report-title");
+    if (title) title.after(box);
+    else $report.prepend(box);
+  }
+  $lostJump.hidden = lost.length === 0;
+  if (lost.length > 0) $lostJump.textContent = T.lostJump(lost.length);
+
+  if (refocus !== null) {
+    const box = document.querySelector(`.comment-card[data-key="${CSS.escape(refocus)}"] textarea`);
+    if (box) {
+      box.focus();
+      if (caret) box.setSelectionRange(caret[0], caret[1]);
+    }
+  }
+  layoutCards();
+}
+
+function cardShell(key, id) {
+  const card = document.createElement("article");
+  card.className = "comment-card";
+  card.dataset.key = key;
+  if (id) card.dataset.id = id;
+  return card;
+}
+
+function buildCard(c) {
+  const card = cardShell(`c:${c.id}`, c.id);
+  card.classList.toggle("is-active", c.id === activeId);
+  const quote = document.createElement("button");
+  quote.type = "button";
+  quote.className = "comment-quote";
+  quote.textContent = c.quote.replace(/\s+/g, " ").trim();
+  if (!c.lost) quote.addEventListener("click", () => jumpTo(c.id));
+  else quote.disabled = true;
+  card.append(quote);
+  if (c.originalQuote) {
+    const was = document.createElement("p");
+    was.className = "comment-original";
+    was.textContent = T.originalText(c.originalQuote.replace(/\s+/g, " ").trim());
+    card.append(was);
+  }
+  if (editing?.id === c.id) {
+    card.append(...commentForm({
+      text: editing.text,
+      error: editing.error,
+      onInput: (text) => (editing.text = text),
+      onSave: (text) => saveEdit(c, text),
+      onCancel: () => {
+        editing = null;
+        renderCards();
+      },
+    }));
+  } else {
+    const body = document.createElement("p");
+    body.className = "comment-body";
+    body.textContent = c.body;
+    body.tabIndex = 0;
+    const startEdit = () => {
+      if (commentsError) return;
+      editing = { id: c.id, text: c.body, error: "" };
+      activeId = c.id;
+      renderCards();
+      document.querySelector(`.comment-card[data-key="c:${CSS.escape(c.id)}"] textarea`)?.focus();
+    };
+    body.addEventListener("click", startEdit);
+    body.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        startEdit();
+      }
+    });
+    card.append(body);
+  }
+  const foot = document.createElement("div");
+  foot.className = "comment-foot";
+  const sent = document.createElement("span");
+  sent.className = "comment-sent" + (c.sentAt ? " is-sent" : "");
+  sent.textContent = c.sentAt ? T.sentAt(timeOf(Date.parse(c.sentAt))) : T.notSent;
+  const actions = document.createElement("span");
+  if (c.lost) {
+    const attach = document.createElement("button");
+    attach.type = "button";
+    attach.className = "text-button";
+    attach.textContent = T.reattach;
+    // Keep the selection in the report while clicking
+    attach.addEventListener("mousedown", (e) => e.preventDefault());
+    attach.addEventListener("click", () => reattach(c, card));
+    actions.append(attach, " ");
+  }
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "text-button";
+  remove.textContent = T.delete;
+  remove.addEventListener("click", () => removeComment(c, card));
+  actions.append(remove);
+  foot.append(sent, actions);
+  card.append(foot);
+  const error = document.createElement("p");
+  error.className = "form-error";
+  error.setAttribute("role", "alert");
+  card.append(error);
+  card.addEventListener("click", (e) => {
+    if (e.target.closest("button, textarea")) return;
+    activate(c.id);
+  });
+  return card;
+}
+
+function buildDraftCard() {
+  const card = cardShell("draft");
+  card.classList.add("is-active");
+  const quote = document.createElement("p");
+  quote.className = "comment-quote";
+  quote.textContent = draft.selection.quote.replace(/\s+/g, " ").trim();
+  card.append(quote, ...commentForm({
+    text: draft.text,
+    error: draft.error,
+    onInput: (text) => (draft.text = text),
+    onSave: saveDraft,
+    onCancel: () => {
+      draft = null;
+      renderCards();
+    },
+  }));
+  return card;
+}
+
+// The box to write or change a comment in. Enter saves, Shift+Enter starts a new line, the Enter that confirms IME
+// input does not save (enterKey.js), Esc cancels. Clicking elsewhere keeps what was typed
+function commentForm({ text, error, onInput, onSave, onCancel }) {
+  const box = document.createElement("textarea");
+  box.className = "comment-input";
+  box.rows = 2;
+  box.placeholder = T.commentPlaceholder;
+  box.value = text;
+  box.addEventListener("input", () => onInput(box.value));
+  window.EnterKey.onPlainEnter(box, () => box.value.trim() !== "" && onSave(box.value.trim()));
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onCancel();
+    }
+  });
+  const help = document.createElement("p");
+  help.className = "comment-help";
+  help.textContent = T.commentHelp;
+  const problem = document.createElement("p");
+  problem.className = "form-error";
+  problem.setAttribute("role", "alert");
+  problem.textContent = error ?? "";
+  const actions = document.createElement("div");
+  actions.className = "comment-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "plain-button";
+  cancel.textContent = T.cancel;
+  cancel.addEventListener("click", onCancel);
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "primary-button";
+  save.textContent = T.save;
+  save.addEventListener("click", () => box.value.trim() !== "" && onSave(box.value.trim()));
+  actions.append(cancel, save);
+  return [box, help, problem, actions];
+}
+
+async function commentOp(request) {
+  const result = await window.__reportboardComment(request);
+  if (!result.ok) {
+    if (result.error === "unreadable") setComments({ comments, commentsError: { path: result.path } });
+    throw new Error(result.error === "gone" ? T.selectionGone : result.error === "unreadable" ? T.commentsUnreadable(result.path) : result.error);
+  }
+  shownCommentsVersion = result.commentsVersion;
+  return result;
+}
+
+async function saveDraft(text) {
+  if (draft === null) return;
+  draft.text = text;
+  try {
+    const result = await commentOp({ op: "add", selection: draft.selection, body: text, shown: shownStamp });
+    draft = null;
+    window.getSelection().removeAllRanges();
+    setComments(result);
+    return true;
+  } catch (error) {
+    draft.error = T.saveFailed(error?.message ?? error);
+    renderCards();
+    return false;
+  }
+}
+
+async function saveEdit(c, text) {
+  if (editing === null) return true;
+  if (text === c.body) {
+    editing = null;
+    renderCards();
+    return true;
+  }
+  try {
+    const result = await commentOp({ op: "edit", id: c.id, body: text });
+    editing = null;
+    setComments(result);
+    return true;
+  } catch (error) {
+    editing.text = text;
+    editing.error = T.saveFailed(error?.message ?? error);
+    renderCards();
+    return false;
+  }
+}
+
+async function removeComment(c, card) {
+  try {
+    const result = await commentOp({ op: "delete", id: c.id });
+    if (editing?.id === c.id) editing = null;
+    setComments(result);
+  } catch (error) {
+    card.querySelector(":scope > .form-error").textContent = T.saveFailed(error?.message ?? error);
+  }
+}
+
+async function reattach(c, card) {
+  const selection = selectionNow();
+  if (selection === null) {
+    card.querySelector(":scope > .form-error").textContent = T.reattachHint;
+    return;
+  }
+  try {
+    const result = await commentOp({ op: "reattach", id: c.id, selection, shown: shownStamp });
+    window.getSelection().removeAllRanges();
+    activeId = c.id;
+    setComments(result);
+  } catch (error) {
+    card.querySelector(":scope > .form-error").textContent = T.saveFailed(error?.message ?? error);
+  }
+}
+
+// What is being typed is saved before sending; false when it could not be
+async function saveUnsaved() {
+  if (draft !== null && draft.text.trim() !== "" && !(await saveDraft(draft.text.trim()))) return false;
+  if (editing !== null) {
+    const c = comments.find((x) => x.id === editing.id);
+    if (c && editing.text.trim() !== "" && !(await saveEdit(c, editing.text.trim()))) return false;
+  }
+  return true;
+}
+
+function startComment() {
+  if (commentsError) return;
+  const selection = selectionNow();
+  if (selection === null) return;
+  draft = { selection, text: draft?.text ?? "", error: "" };
+  $start.hidden = true;
+  if (narrow.matches) $comments.classList.add("is-open");
+  renderCards();
+  document.querySelector('.comment-card[data-key="draft"] textarea')?.focus();
+}
+
+function activate(id) {
+  activeId = id;
+  showActive();
+  layoutCards();
+}
+
+function showActive() {
+  for (const mark of $report.querySelectorAll("mark.comment-mark")) mark.classList.toggle("is-active", activeId !== null && mark.dataset.comments.split(" ").includes(activeId));
+  for (const card of document.querySelectorAll(".comment-card[data-id]")) card.classList.toggle("is-active", card.dataset.id === activeId);
+}
+
+// Move to a comment's text. A text inside the closed details of a row opens the row first
+function jumpTo(id) {
+  const marks = marksOf(id);
+  if (marks.length === 0) return;
+  const row = marks[0].closest(".ledger-row");
+  if (row && !row.classList.contains("is-open") && row.classList.contains("has-more") && hiddenInRow(marks[0], row)) {
+    setRowOpen(row, true);
+    measureRows();
+  }
+  activate(id);
+  if (narrow.matches) $comments.classList.remove("is-open");
+  marks[0].scrollIntoView({ block: "center" });
+}
+
+// Whether a mark sits in the clipped part of a closed row
+function hiddenInRow(mark, row) {
+  const clip = mark.closest(".ledger-text, .ledger-name");
+  if (!clip || row.classList.contains("is-open")) return false;
+  const box = clip.getBoundingClientRect();
+  const at = mark.getBoundingClientRect();
+  return at.height === 0 || at.top >= box.bottom - 1 || at.bottom <= box.top;
+}
+
+// Where a comment's card goes: level with its text, or with its row when the text is in the hidden part of a closed row
+function anchorTop(id) {
+  const marks = marksOf(id);
+  if (marks.length === 0) return null;
+  const row = marks[0].closest(".ledger-row");
+  const el = row && hiddenInRow(marks[0], row) ? row : marks[0];
+  return el.getBoundingClientRect().top + window.scrollY;
+}
+
+function draftTop() {
+  if (draft === null) return null;
+  const sel = window.getSelection();
+  if (sel.rangeCount > 0 && !sel.isCollapsed && $report.contains(sel.anchorNode)) {
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (rect.height > 0) {
+      draft.top = rect.top + window.scrollY;
+      return draft.top;
+    }
+  }
+  return draft.top ?? null;
+}
+
+// Wide windows: the cards are placed level with their text, moved down where they would overlap. The active card
+// gets its own place first, so it sits exactly by its text
+function layoutCards() {
+  if (narrow.matches) {
+    $cards.style.height = "";
+    for (const card of $cards.children) card.style.top = "";
+    return;
+  }
+  const base = $cards.getBoundingClientRect().top + window.scrollY;
+  const items = [...$cards.children].map((card) => {
+    const top = card.dataset.key === "draft" ? draftTop() : anchorTop(card.dataset.id);
+    return { card, want: top === null ? 0 : Math.max(0, top - base) };
+  });
+  items.sort((a, b) => a.want - b.want);
+  let bottom = 0;
+  for (const item of items) {
+    const top = Math.max(item.want, bottom);
+    item.card.style.top = `${top}px`;
+    bottom = top + item.card.offsetHeight + 8;
+  }
+  $cards.style.height = `${bottom}px`;
+}
+
+$lostJump.addEventListener("click", () => document.getElementById("lost-comments")?.scrollIntoView({ block: "start" }));
+$commentsToggle.addEventListener("click", () => $comments.classList.toggle("is-open"));
+document.getElementById("comments-close").addEventListener("click", () => $comments.classList.remove("is-open"));
+
+// Clicking commented text brings its comment forward
+$report.addEventListener("click", (event) => {
+  const mark = event.target.closest("mark.comment-mark");
+  if (!mark || String(window.getSelection()).length > 0) return;
+  const ids = mark.dataset.comments.split(" ");
+  // Clicking again where several comments meet goes through them in turn
+  const next = ids.includes(activeId) ? ids[(ids.indexOf(activeId) + 1) % ids.length] : ids[0];
+  activate(next);
+  if (narrow.matches) $comments.classList.add("is-open");
+  document.querySelector(`.comment-card[data-id="${CSS.escape(next)}"]`)?.scrollIntoView({ block: "nearest" });
+});
+
+// The "Comment" button next to a selection
+$start.replaceChildren(T.comment, Object.assign(document.createElement("kbd"), { textContent: isMac ? "⌘⌥M" : "Ctrl+Alt+M" }));
+$start.addEventListener("mousedown", (e) => e.preventDefault());
+$start.addEventListener("click", startComment);
+document.addEventListener("selectionchange", () => {
+  clearTimeout(startTimer);
+  startTimer = setTimeout(placeStartButton, 80);
+});
+let startTimer = null;
+function placeStartButton() {
+  const selection = commentsError ? null : selectionNow();
+  if (selection === null) {
+    $start.hidden = true;
+    return;
+  }
+  const range = window.getSelection().getRangeAt(0);
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+  const last = rects[rects.length - 1] ?? range.getBoundingClientRect();
+  $start.hidden = false;
+  const left = Math.min(last.right + window.scrollX + 6, window.scrollX + document.documentElement.clientWidth - $start.offsetWidth - 8);
+  $start.style.left = `${Math.max(8, left)}px`;
+  $start.style.top = `${last.bottom + window.scrollY + 6}px`;
+}
 
 document.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "w") {
     event.preventDefault();
     window.__reportboardClose();
+    return;
+  }
+  // ⌘⌥M comments on the selection. With ⌥ held e.key is not "m", so the key is checked by its code
+  if ((event.metaKey || event.ctrlKey) && event.altKey && event.code === "KeyM") {
+    event.preventDefault();
+    startComment();
+  }
+});
+
+// ---------------- Sending to the AI ----------------
+let delivery = null;
+let aiWaiting = false;
+const $sendOpen = document.getElementById("send-open");
+const $sendPanel = document.getElementById("send-panel");
+const $sendNote = document.getElementById("send-note");
+const $sendSummary = document.getElementById("send-summary");
+const $sendWaiting = document.getElementById("send-waiting");
+const $sendError = document.getElementById("send-error");
+const $sendDo = document.getElementById("send-do");
+const $delivery = document.getElementById("delivery");
+$sendNote.placeholder = T.notePlaceholder;
+
+function updateSendPanel() {
+  $sendOpen.disabled = target === null;
+  $sendOpen.title = target === null ? T.unnamedSend : "";
+  const fresh = comments.filter((c) => !c.sentAt).length + (draft !== null && draft.text.trim() !== "" ? 1 : 0);
+  const count = comments.length + (draft !== null && draft.text.trim() !== "" ? 1 : 0);
+  $sendSummary.textContent = T.sendSummary(count, fresh);
+  $sendWaiting.textContent = aiWaiting ? T.waiting : T.notWaiting;
+  $sendWaiting.classList.toggle("is-warn", !aiWaiting);
+}
+
+// The last send of this window: when it was sent and when the AI took it, in the bar. While it is not taken and the
+// AI is not waiting, a row under the bar says how to get it to the AI
+function updateDelivery() {
+  updateSendPanel();
+  const $notice = document.getElementById("delivery-notice");
+  if (delivery === null || target === null) {
+    $delivery.textContent = "";
+    $notice.hidden = true;
+    return;
+  }
+  const received = Boolean(delivery.receivedAt);
+  $delivery.textContent = received ? T.received(timeOf(Date.parse(delivery.receivedAt))) : T.sentWaiting(timeOf(Date.parse(delivery.at)));
+  $delivery.className = received ? "delivery is-done" : "delivery";
+  $notice.hidden = received || aiWaiting;
+  $notice.textContent = T.sentNotWaiting;
+}
+
+function openSendPanel() {
+  if (target === null) return;
+  $sendError.textContent = "";
+  $sendDo.disabled = false;
+  $sendDo.textContent = T.send;
+  updateSendPanel();
+  $sendPanel.hidden = false;
+  $sendOpen.setAttribute("aria-expanded", "true");
+  $sendNote.focus();
+}
+
+function closeSendPanel() {
+  $sendPanel.hidden = true;
+  $sendOpen.setAttribute("aria-expanded", "false");
+}
+
+$sendOpen.addEventListener("click", () => ($sendPanel.hidden ? openSendPanel() : closeSendPanel()));
+document.getElementById("send-cancel").addEventListener("click", () => {
+  closeSendPanel();
+  $sendOpen.focus();
+});
+window.EnterKey.onPlainEnter($sendNote, () => $sendPanel.requestSubmit());
+$sendPanel.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeSendPanel();
+    $sendOpen.focus();
+  }
+});
+$sendPanel.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $sendError.textContent = "";
+  const note = $sendNote.value.trim();
+  const unsaved = (draft !== null && draft.text.trim() !== "") || editing !== null;
+  if (comments.length === 0 && note === "" && !unsaved) {
+    $sendError.textContent = T.nothingToSend;
+    return;
+  }
+  $sendDo.disabled = true;
+  $sendDo.textContent = T.sending;
+  try {
+    if (!(await saveUnsaved())) throw new Error(draft?.error || editing?.error || "");
+    const result = await window.__reportboardSendComments({ instruction: note });
+    if (!result.ok) {
+      const reason = { empty: T.nothingToSend, unnamed: T.unnamedSend, missing: T.reportMissing, unreadable: T.commentsUnreadable(result.path) }[result.error] ?? result.error;
+      throw new Error(reason);
+    }
+    $sendNote.value = "";
+    aiWaiting = result.waiting;
+    shownCommentsVersion = result.commentsVersion;
+    setComments(result);
+    closeSendPanel();
+    if (result.markError) flashStatus(T.sentButNotMarked);
+  } catch (error) {
+    const message = error?.message ?? String(error);
+    $sendError.textContent = message === "" ? T.sendFailed(T.saveFailed("")) : T.sendFailed(message);
+  } finally {
+    $sendDo.disabled = false;
+    $sendDo.textContent = T.send;
   }
 });
 
 // ---------------- What changed in a reload ----------------
 // Compared by text, block by block (table rows, list items, paragraphs, headings, code, notes). A block whose text was
-// not in the previous rendering is new or changed. Conversation boxes are not part of the report and are skipped
+// not in the previous rendering is new or changed. What the page adds (data-ui) is skipped
 const BLOCKS = ":scope > p, :scope > blockquote, :scope > pre, tr, li, h1, h2, h3, h4";
 const changed = [];
 let changeIndex = 0;
 const $jump = document.getElementById("changes-jump");
-const $lostJump = document.getElementById("lost-jump");
-$lostJump.addEventListener("click", () => document.getElementById("orphans")?.scrollIntoView({ block: "start" }));
+const $reset = document.getElementById("reset");
 
 function blocksNow() {
   // A changed detail of a breakdown row marks the row: a closed row hides its details
-  return [...$report.querySelectorAll(BLOCKS)].filter((el) => !el.closest(".thread, thead, .ledger-text"));
+  return [...$report.querySelectorAll(BLOCKS)].filter((el) => !el.closest("[data-ui], thead, .ledger-text"));
 }
 
-// The report's own text: the buttons and conversation boxes inside a heading or a breakdown row are left out
+// The report's own text: the buttons inside a breakdown row are left out
 function blockText(el) {
   const copy = el.cloneNode(true);
-  for (const extra of copy.querySelectorAll(".edit-with-ai, .thread, .ledger-more")) extra.remove();
+  for (const extra of copy.querySelectorAll("[data-ui]")) extra.remove();
   return copy.textContent.replace(/\s+/g, " ").trim();
 }
 
@@ -1038,98 +1445,17 @@ function markChanges(before) {
   }
   $jump.hidden = changed.length === 0;
   if (changed.length > 0) $jump.textContent = T.changes(changed.length);
-  updateReset();
+  $reset.hidden = changed.length === 0;
 }
 
-function clearMarks() {
+// The marks live only in the page; nothing that cannot come back, so no question
+$reset.addEventListener("click", () => {
   for (const el of changed) el.classList.remove("is-changed");
   changed.length = 0;
   changeIndex = 0;
   $jump.hidden = true;
-}
-
-// ---------------- Reset: the conversations and the change marks ----------------
-const $reset = document.getElementById("reset");
-const $resetConfirm = document.getElementById("reset-confirm");
-const $resetText = document.getElementById("reset-text");
-const $resetDo = document.getElementById("reset-do");
-const $resetCancel = document.getElementById("reset-cancel");
-
-function updateReset() {
-  const hasThreads = canTalk && threads.length > 0;
-  $reset.hidden = !hasThreads && changed.length === 0;
-  $reset.textContent = canTalk ? T.reset : T.resetMarks;
-  if (!hasThreads) closeResetConfirm();
-  else if (!$resetConfirm.hidden) $resetText.textContent = resetQuestion();
-}
-
-// What goes, counted from the conversations: messages after the AI's last reply that no AI has taken, and conversations
-// the AI is still working on
-function resetQuestion() {
-  let notTaken = 0;
-  for (const thread of threads) {
-    const lastAi = thread.messages.findLastIndex((m) => m.from === "ai");
-    notTaken += thread.messages.filter((m, i) => i > lastAi && m.from === "user" && !m.receivedAt).length;
-  }
-  const working = threads.filter((t) => t.state === "received" || t.state === "working").length;
-  return [T.resetAsk(threads.length), notTaken > 0 ? T.resetNotTaken(notTaken) : "", working > 0 ? T.resetWorking(working) : ""].filter(Boolean).join(lang === "ja" ? "" : " ");
-}
-
-function closeResetConfirm() {
-  $resetConfirm.hidden = true;
-  $reset.setAttribute("aria-expanded", "false");
-}
-
-$reset.addEventListener("click", () => {
-  if (!(canTalk && threads.length > 0)) {
-    // Only marks: nothing that cannot come back, so no question
-    clearMarks();
-    updateReset();
-    setStatus(T.marksCleared, "fresh");
-    clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => setStatus(T.openedAt(timeOf(shownModifiedAt))), 4000);
-    return;
-  }
-  if (!$resetConfirm.hidden) {
-    closeResetConfirm();
-    return;
-  }
-  $resetText.textContent = resetQuestion();
-  $resetDo.disabled = false;
-  $resetConfirm.hidden = false;
-  $reset.setAttribute("aria-expanded", "true");
-  // The safe choice has the focus, so a stray Enter does not delete
-  $resetCancel.focus();
-});
-$resetCancel.addEventListener("click", () => {
-  closeResetConfirm();
-  $reset.focus();
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$resetConfirm.hidden) {
-    closeResetConfirm();
-    $reset.focus();
-  }
-});
-$resetDo.addEventListener("click", async () => {
-  $resetDo.disabled = true;
-  try {
-    const result = await window.__reportboardReset();
-    if (!result.ok) throw new Error(result.error);
-    clearMarks();
-    drafts.clear();
-    openPanels.clear();
-    seenPanels.clear();
-    for (const box of document.querySelectorAll(".thread textarea")) box.value = "";
-    renderThreads(result.threads);
-    closeResetConfirm();
-    setStatus(T.resetDone, "fresh");
-    clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => setStatus(T.openedAt(timeOf(shownModifiedAt))), 4000);
-  } catch (error) {
-    $resetText.textContent = T.resetFailed(error?.message ?? error);
-    $resetDo.disabled = false;
-  }
+  $reset.hidden = true;
+  flashStatus(T.marksCleared);
 });
 
 $jump.addEventListener("click", () => {
@@ -1138,35 +1464,12 @@ $jump.addEventListener("click", () => {
   changeIndex += 1;
 });
 
-// The conversation the user is looking at. When the report changes, it stays where it was on the screen, even when it
-// moved to another place in the report (its row was renamed, moved under another heading, or removed)
-// The one being typed in, or else the one taking the most of the screen
-function threadInView() {
-  const focused = document.activeElement?.closest?.(".thread");
-  if (focused?._threadId) return { id: focused._threadId, top: focused.getBoundingClientRect().top };
-  let best = null;
-  for (const panel of document.querySelectorAll(".thread")) {
-    if (panel.hidden || !panel._threadId) continue;
-    const rect = panel.getBoundingClientRect();
-    const seen = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
-    if (seen > 0 && (best === null || seen > best.seen)) best = { id: panel._threadId, top: rect.top, seen };
-  }
-  return best;
-}
-
-function keepInView(viewed) {
-  if (viewed === null) return;
-  const panel = [...document.querySelectorAll(".thread")].find((p) => p._threadId === viewed.id && !p.hidden);
-  if (!panel) return;
-  const shift = panel.getBoundingClientRect().top - viewed.top;
-  if (Math.abs(shift) > 1) window.scrollBy(0, shift);
-}
-
+// ---------------- Polling ----------------
 // The version of the file on screen ({ mtimeMs, size }), sent with every poll: the window sends a new rendering until
 // the page has shown it, so a rendering that failed or was lost is not skipped (docs/design.md "書き換えた版を取りこぼさない")
 let shownStamp = null;
-// The same for the conversations (the window's threadsVersion)
-let shownThreadsVersion = null;
+// The same for the comments (the window's commentsVersion)
+let shownCommentsVersion = null;
 let shownModifiedAt = 0;
 // A poll that never answers would stop the polling; after this long the next one starts anyway
 const POLL_STALL_MS = 10_000;
@@ -1188,10 +1491,16 @@ function failedToRender(message) {
 // back to, the last version shown in full
 let failedBefore = null;
 
+// The comment whose card the user is looking at stays where it was on the screen when the report changes
+function cardInView() {
+  const active = activeId === null ? null : document.querySelector(`.comment-card[data-id="${CSS.escape(activeId)}"]`);
+  return active ? { id: activeId, top: active.getBoundingClientRect().top } : null;
+}
+
 async function poll() {
   let stall = null;
   try {
-    const asked = window.__reportboardPoll(shownStamp, shownThreadsVersion);
+    const asked = window.__reportboardPoll(shownStamp, shownCommentsVersion);
     const result = await Promise.race([
       asked,
       new Promise((_, reject) => {
@@ -1208,20 +1517,19 @@ async function poll() {
     }
     if (result.waiting !== aiWaiting) {
       aiWaiting = result.waiting;
-      updateWaiting();
+      updateDelivery();
     }
-    const viewed = threadInView();
-    if (result.threads) {
-      renderThreads(result.threads);
-      shownThreadsVersion = result.threadsVersion;
-      keepInView(viewed);
+    if (result.comments) {
+      shownCommentsVersion = result.comments.commentsVersion;
+      setComments(result.comments);
     }
     if (result.missing) setStatus(T.missing, "warn");
     else if (result.renderError) failedToRender(result.renderError);
     else if (result.report) {
-      const before = failedBefore ?? { texts: blockTexts(), y: window.scrollY };
+      const before = failedBefore ?? { texts: blockTexts(), y: window.scrollY, card: cardInView() };
       try {
         render(result.report, { keepOpen: openRowKeys() });
+        setComments(result.report);
       } catch (error) {
         failedBefore = before;
         window.scrollTo(0, before.y);
@@ -1230,15 +1538,17 @@ async function poll() {
       }
       failedBefore = null;
       shownStamp = result.report.stamp;
-      shownThreadsVersion = result.report.threadsVersion;
+      shownCommentsVersion = result.report.commentsVersion;
       shownModifiedAt = result.report.modifiedAt;
       lastFailure = null;
       window.scrollTo(0, before.y);
-      keepInView(viewed);
+      if (before.card) {
+        const card = document.querySelector(`.comment-card[data-id="${CSS.escape(before.card.id)}"]`);
+        const shift = card ? card.getBoundingClientRect().top - before.card.top : 0;
+        if (Math.abs(shift) > 1) window.scrollBy(0, shift);
+      }
       markChanges(before.texts);
-      setStatus(T.reloaded(timeOf(Date.now())), "fresh");
-      clearTimeout(statusTimer);
-      statusTimer = setTimeout(() => setStatus(T.openedAt(timeOf(result.report.modifiedAt))), 4000);
+      flashStatus(T.reloaded(timeOf(Date.now())));
     } else if ($status.classList.contains("is-warn")) setStatus("");
   } catch (error) {
     logToWindow(`poll failed: ${error?.message ?? error}`);
@@ -1254,8 +1564,9 @@ let loadError = null;
     const report = await window.__reportboardLoad(rid);
     if (report.error) throw new Error(report.error);
     render(report, { keepOpen: new Set() });
+    setComments(report);
     shownStamp = report.stamp;
-    shownThreadsVersion = report.threadsVersion;
+    shownCommentsVersion = report.commentsVersion;
     shownModifiedAt = report.modifiedAt;
     setStatus(T.openedAt(timeOf(report.modifiedAt)));
     loadError = null;

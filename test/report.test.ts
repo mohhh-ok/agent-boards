@@ -29,18 +29,8 @@ describe("renderReport", () => {
     expect(r.html).toContain('<li id="row-3" class="ledger-row is-short">');
   });
 
-  test("each ledger row is a place for a conversation, under the heading it sits in", () => {
+  test("h2, h3 and ledger rows get ids in one sequence", () => {
     const r = render("# T\n\n- X — 1 人日\n- Y — 2 人日\n\n## 内訳\n\n- A. `cam` — 1 人日\n- A. `cam` — 2 人日\n\n## 内訳\n\n- A. `cam` — 3 人日\n- B — 4 人日\n");
-    expect(r.sections).toEqual([
-      { id: "row-1", level: 0, text: "", occurrence: 0, row: { name: "X", occurrence: 0 } },
-      { id: "row-2", level: 0, text: "", occurrence: 0, row: { name: "Y", occurrence: 0 } },
-      { id: "section-3", level: 2, text: "内訳", occurrence: 0 },
-      { id: "row-4", level: 2, text: "内訳", occurrence: 0, row: { name: "A. cam", occurrence: 0 } },
-      { id: "row-5", level: 2, text: "内訳", occurrence: 0, row: { name: "A. cam", occurrence: 1 } },
-      { id: "section-6", level: 2, text: "内訳", occurrence: 1 },
-      { id: "row-7", level: 2, text: "内訳", occurrence: 1, row: { name: "A. cam", occurrence: 0 } },
-      { id: "row-8", level: 2, text: "内訳", occurrence: 1, row: { name: "B", occurrence: 0 } },
-    ]);
     expect(r.headings.map((h) => h.id)).toEqual(["section-3", "section-6"]);
     expect(r.html).toContain('<li id="row-4" class="ledger-row is-short">');
   });

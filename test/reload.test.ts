@@ -102,8 +102,7 @@ describe("the page asks again for a version it could not show", () => {
       modifiedAt: stamp.mtimeMs,
       stamp,
       ...renderReport(text, { baseDir: "/r" }),
-      canTalk: false,
-      threads: [],
+      target: null,
     });
     const first = reportOf("# Old title\n\nText\n", { mtimeMs: 1, size: 10 });
     const edited = reportOf("# New title\n\n## A\n\nx\n\n## B\n\ny\n", { mtimeMs: 2, size: 11 });
@@ -121,7 +120,7 @@ window.__reportboardPoll = async (shown) => {
   window.__polls.push(shown);
   const upToDate = shown && shown.mtimeMs === edited.stamp.mtimeMs && shown.size === edited.stamp.size;
   const report = upToDate ? null : window.__polls.length === 1 ? broken : edited;
-  return { replaceUrl: null, report, renderError: null, threads: null, missing: false, waiting: false };
+  return { replaceUrl: null, report, renderError: null, comments: null, missing: false, waiting: false };
 };
 </script>`;
     const window = new Window({
@@ -143,46 +142,5 @@ window.__reportboardPoll = async (shown) => {
     expect(w.__polls[1]).toEqual(first.stamp);
     expect(w.__pageLog.some((line) => line.startsWith("could not show the new version"))).toBe(true);
     expect(w.__polls[2]).toEqual(edited.stamp);
-  });
-});
-
-describe("the page asks again for conversations it could not show", () => {
-  test("threads that failed to render are sent again; the version shown is sent back", async () => {
-    const md = "## Result\n\nText\n";
-    const report = {
-      path: "/r/report.md",
-      name: "report.md",
-      dir: "/r",
-      modifiedAt: 1,
-      stamp: { mtimeMs: 1, size: 1 },
-      ...renderReport(md, { baseDir: "/r" }),
-      canTalk: true,
-      threads: [],
-      threadsVersion: "v0",
-    };
-    const good = [{ id: "t-1", heading: { level: 2, text: "Result", occurrence: 0 }, sectionId: "section-1", placement: "exact", state: null, messages: [{ from: "ai", text: "Reply", at: "2026-10-14T01:00:00.000Z" }] }];
-    // Broken: a lost conversation without its heading makes the page throw
-    const broken = [{ id: "t-2", sectionId: null, placement: null, state: null, messages: [] }];
-    const stubs = `<script>
-window.__reportboardLoad = async () => (${JSON.stringify(report)});
-window.__reportboardReady = async () => {};
-window.__reportboardLog = async () => {};
-window.__polls = [];
-window.__reportboardPoll = async (shown, shownThreads) => {
-  window.__polls.push(shownThreads);
-  const threads = shownThreads === "v1" ? null : window.__polls.length === 1 ? ${JSON.stringify(broken)} : ${JSON.stringify(good)};
-  return { replaceUrl: null, report: null, renderError: null, threads, threadsVersion: threads === null ? null : "v1", missing: false, waiting: false };
-};
-</script>`;
-    const window = new Window({
-      url: "http://localhost/?rid=test&lang=en",
-      settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
-    });
-    windows.push(window);
-    window.document.write(PAGE.replace("<script>", `${stubs}\n<script>`));
-    const w = window as unknown as { __polls: unknown[] };
-    for (let i = 0; i < 300 && w.__polls.length < 3; i++) await Bun.sleep(10);
-    expect(w.__polls.slice(0, 3)).toEqual(["v0", "v0", "v1"]);
-    expect(window.document.querySelector(".message-text")?.textContent).toBe("Reply");
   });
 });

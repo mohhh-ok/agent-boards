@@ -3,11 +3,9 @@
 //
 // Usage:
 //   reportboard [--target <name>] <file.md>   Open. If a window with that name exists, switch it to the file
-//   reportboard wait --target <name> [--timeout <sec>]   Wait until the user sends something to the AI from a section; print it as JSON
-//                                                      (a JSON array when several were queued)
-//   reportboard watch --target <name> [--timeout <sec>]  Keep receiving: print each message as one line of JSON (for Claude Code's Monitor)
-//   reportboard reply --thread <id> [--done] --file <path>   Answer in that thread with the text in the file. It shows up in the section it was sent from.
-//                                                      --done on the last reply ends "the AI is working on it" in the window
+//   reportboard wait --target <name> [--timeout <sec>]   Wait until the user sends the comments to the AI; print them as JSON
+//                                                      (a JSON array when several sends were queued)
+//   reportboard watch --target <name> [--timeout <sec>]  Keep receiving: print each send as one line of JSON (for Claude Code's Monitor)
 //   reportboard --close <name>                Close only the window with that name
 //   reportboard --list                        List the open named windows
 // Every form may start with --lang ja|en (display language; see "Language" in docs/reportboard.md)
@@ -16,8 +14,9 @@
 // __reportboardPoll every 500 ms; when the file changed on disk, the poll returns the new rendering, so the window
 // follows the file as the agent rewrites it. Named windows, locks and acks are shared with the other commands (lib/windows.ts).
 //
-// Conversations: each h2 / h3 and each breakdown row of a named window has a button. What the user sends is appended to the section's thread
-// (lib/threads.ts, kept in ~/.reportboard) and queued in the outbox for `wait` (lib/outbox.ts, shared with textboard).
+// Comments: the user selects text in the report and comments on it. Comments are kept apart from the report
+// (lib/comments.ts, in ~/.reportboard/comments) and placed on each rendering here (lib/reportComments.ts). "Send to AI"
+// queues all of them in the outbox for `wait` / `watch` (lib/outbox.ts, shared with textboard).
 //
 // Exit codes of opening: 0 = shown / 1 = bad arguments or path / 2 = not shown in time / 3 = the window opened but could not read the report
 import { Webview, SizeHint } from "webview-bun";
@@ -30,15 +29,17 @@ import { randomUUID } from "node:crypto";
 import { applyLang, createI18n, type Lang } from "./lib/lang.ts";
 import { createWindowHost, isValidTargetName } from "./lib/windows.ts";
 import { renderReport } from "./lib/report.ts";
+import type { ReportIndex } from "./lib/reportText.ts";
 import { installEditMenu } from "./editMenu.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
-import { addReply, addUserMessage, markReceived, placeThreads, readThreads, rememberPlaces, resetThreads, threadState, threadsPath, wasReset, type SectionRef } from "./lib/threads.ts";
+import { commentsPath, readComments, UnreadableComments } from "./lib/comments.ts";
+import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, SelectionGone, type Selection } from "./lib/reportComments.ts";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const htmlPath = resolve(dirname(scriptPath), "reportboard.html");
 const host = createWindowHost({ name: "reportboard", scriptPath, htmlPath, extraDirs: [OUTBOX_DIR_NAME] });
 const outbox = createOutbox(host);
-// Where the threads are kept. REPORTBOARD_HOME changes it (for verification)
+// Where the comments are kept. REPORTBOARD_HOME changes it (for verification)
 const HOME = process.env.REPORTBOARD_HOME || join(homedir(), ".reportboard");
 // Larger files are not treated as a report
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -53,7 +54,7 @@ type Board = { path: string };
 const MESSAGES = {
   ja: {
     usage:
-      "usage: reportboard [--lang ja|en] [--target <名前>] <file.md>\n       reportboard [--lang ja|en] wait --target <名前> [--timeout <秒>]\n       reportboard [--lang ja|en] watch --target <名前> [--timeout <秒>]\n       reportboard [--lang ja|en] reply --thread <id> [--done] --file <path>\n       reportboard [--lang ja|en] --close <名前>\n       reportboard [--lang ja|en] --list",
+      "usage: reportboard [--lang ja|en] [--target <名前>] <file.md>\n       reportboard [--lang ja|en] wait --target <名前> [--timeout <秒>]\n       reportboard [--lang ja|en] watch --target <名前> [--timeout <秒>]\n       reportboard [--lang ja|en] --close <名前>\n       reportboard [--lang ja|en] --list",
     badLang: (source: string, value: string) => `${source} は ja か en で指定してください: ${value}`,
     badTargetName: "--target の名前は英数字と . _ - だけで指定してください",
     oneFile: "開く Markdown ファイルを 1 つだけ指定してください",
@@ -68,17 +69,13 @@ const MESSAGES = {
     badStateDir: (dir: string) => `${dir} が自分の所有する権限 700 のディレクトリではありません。中身を確かめて削除してください`,
     badTimeout: "--timeout は正の秒数で指定してください",
     windowClosed: (target: string) => `target=${target} のウィンドウが閉じられました`,
-    waitTimeout: (target: string) => `target=${target} から指示が来ないまま --timeout が過ぎました`,
-    replyUsage: "reply は --thread <id> と --file <path> を指定してください",
-    replyTextArg: "返事の本文は引数では渡せません。本文をファイルに書き、--file <path> で渡してください",
-    threadNotFound: (id: string) => `スレッドが見つかりません: ${id}`,
-    threadReset: (id: string) => `このやり取りは窓でリセットされました。返事は表示されません。このやり取りの作業はやめてください: ${id}`,
+    waitTimeout: (target: string) => `target=${target} から何も送られないまま --timeout が過ぎました`,
+    replyRemoved:
+      "reportboard reply は廃止しました。窓には AI の返事を書く欄がありません。答えと、レポートの何を直したかは、AI を動かしている会話（チャット）に書いてください",
     loadFailed: (detail: string) => `窓は開きましたが、レポートを読み込めませんでした: ${detail}`,
-    emptyReply: "返事の本文が空です",
-    unread: (target: string, n: number) => `未読 ${n} 件: 窓から送られてまだ受け取っていないメッセージがあります。reportboard wait --target ${target} で受け取ってください`,
   },
   en: {
-    usage: "usage: reportboard [--lang ja|en] [--target <name>] <file.md>\n       reportboard [--lang ja|en] wait --target <name> [--timeout <seconds>]\n       reportboard [--lang ja|en] watch --target <name> [--timeout <seconds>]\n       reportboard [--lang ja|en] reply --thread <id> [--done] --file <path>\n       reportboard [--lang ja|en] --close <name>\n       reportboard [--lang ja|en] --list",
+    usage: "usage: reportboard [--lang ja|en] [--target <name>] <file.md>\n       reportboard [--lang ja|en] wait --target <name> [--timeout <seconds>]\n       reportboard [--lang ja|en] watch --target <name> [--timeout <seconds>]\n       reportboard [--lang ja|en] --close <name>\n       reportboard [--lang ja|en] --list",
     badLang: (source: string, value: string) => `${source} must be ja or en: ${value}`,
     badTargetName: "--target names may use only letters, digits and . _ -",
     oneFile: "Give exactly one Markdown file to open",
@@ -93,14 +90,10 @@ const MESSAGES = {
     badStateDir: (dir: string) => `${dir} is not a directory owned by you with mode 700. Check its contents and delete it`,
     badTimeout: "--timeout must be a positive number of seconds",
     windowClosed: (target: string) => `The window target=${target} was closed`,
-    waitTimeout: (target: string) => `No instruction came from target=${target} before --timeout`,
-    replyUsage: "reply needs --thread <id> and --file <path>",
-    replyTextArg: "reply does not take the text as an argument. Write it to a file and pass --file <path>",
-    threadNotFound: (id: string) => `Thread not found: ${id}`,
-    threadReset: (id: string) => `The user reset this conversation in the window. The reply is not shown; stop working on it: ${id}`,
+    waitTimeout: (target: string) => `Nothing was sent from target=${target} before --timeout`,
+    replyRemoved:
+      "reportboard reply has been removed. The window has no place for the AI's replies: write your answer, and what you changed in the report, in the conversation with the user",
     loadFailed: (detail: string) => `The window opened but could not read the report: ${detail}`,
-    emptyReply: "The reply is empty",
-    unread: (target: string, n: number) => `unread ${n}: messages from the window nobody has taken yet. Take them with reportboard wait --target ${target}`,
   },
 } satisfies Record<Lang, unknown>;
 
@@ -116,6 +109,8 @@ async function main(argv: string[]) {
   }
 
   argv = applyLang({ argv, envName: "REPORTBOARD_LANG", i18n, onBad: (source, value) => usageError(i18n.M.badLang(source, value)) });
+  // An agent that read an older skill still runs reply; it is told where its answer goes now
+  if (argv[0] === "reply") fatal(i18n.M.replyRemoved);
   host.ensureStateDir(badStateDir);
   if (argv[0] === "--close") process.exit(host.closeTarget(requireTargetName(argv[1]), i18n.M.notOpen));
   if (argv[0] === "--list") {
@@ -123,9 +118,9 @@ async function main(argv: string[]) {
     return;
   }
 
-  if (argv[0] === "wait") process.exit(await outbox.wait({ args: argv.slice(1), messages: i18n.M, usageError, isTargetName: isValidTargetName, onTaken: noteReceived }));
-  if (argv[0] === "watch") process.exit(await outbox.watch({ args: argv.slice(1), messages: i18n.M, usageError, isTargetName: isValidTargetName, onTaken: noteReceived }));
-  if (argv[0] === "reply") process.exit(reply(argv.slice(1)));
+  const receive = { messages: i18n.M, usageError, isTargetName: isValidTargetName, onTaken: noteReceived, transform: upgradeLegacySend };
+  if (argv[0] === "wait") process.exit(await outbox.wait({ args: argv.slice(1), ...receive }));
+  if (argv[0] === "watch") process.exit(await outbox.watch({ args: argv.slice(1), ...receive }));
 
   host.sweepStaleFiles();
   let target: string | null = null;
@@ -154,42 +149,39 @@ function checkedTextFile(arg: string): string {
   return path;
 }
 
-function reply(args: string[]): number {
-  let threadId: string | null = null;
-  let filePath: string | null = null;
-  let done = false;
-  const words: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--thread") threadId = args[++i] ?? null;
-    else if (args[i] === "--done") done = true;
-    else if (args[i] === "--file") filePath = args[++i] ?? null;
-    else words.push(args[i]);
+// A message sent from a section by a version before comments ("Edit with AI") and never taken. It is handed over in
+// the shape of a send, with the section it came from, so it is not dropped (docs/design.md "コメントで AI に伝える", 7)
+export function upgradeLegacySend(instruction: string): string {
+  let sent: Record<string, unknown>;
+  try {
+    sent = JSON.parse(instruction);
+  } catch {
+    return instruction;
   }
-  // The text comes only from a file, so it never passes through shell quoting
-  if (words.length > 0) usageError(i18n.M.replyTextArg);
-  if (threadId === null || filePath === null) usageError(i18n.M.replyUsage);
-  if (!existsSync(resolve(filePath))) fatal(i18n.M.notFound(resolve(filePath)));
-  const text = readFileSync(resolve(filePath), "utf8").trim();
-  if (text === "") fatal(i18n.M.emptyReply);
-  const result = addReply({ home: HOME, threadId, text, done });
-  if (result === null) fatal(wasReset(HOME, threadId) ? i18n.M.threadReset(threadId) : i18n.M.threadNotFound(threadId));
-  console.log(`replied thread=${threadId}${done ? " done" : ""} file=${result.file}`);
-  // Messages from the same report nobody has taken yet: an agent that answers without receiving again would miss them
-  for (const target of outbox.targets()) {
-    const unread = outbox.pending(target).filter((m) => m.file === result.file).length;
-    if (unread > 0) console.log(i18n.M.unread(target, unread));
-  }
-  return 0;
+  if (typeof sent !== "object" || sent === null || sent.thread === undefined || Array.isArray(sent.comments)) return instruction;
+  const section = sent.section as { level?: number; heading?: string; row?: string } | undefined;
+  const upgraded = {
+    id: sent.id,
+    target: sent.target,
+    file: sent.file,
+    instruction: typeof sent.instruction === "string" ? sent.instruction : "",
+    comments: [],
+    legacySection:
+      section === undefined ? null : { level: section.level ?? 0, heading: section.heading ?? "", ...(section.row === undefined ? {} : { row: section.row }) },
+    sentAt: sent.sentAt,
+  };
+  return JSON.stringify(upgraded, null, 2) + "\n";
 }
 
-// Mark the message as received, so the window shows that the AI got it (docs/design.md "受け取った合図と、返事を分けて出す").
-// The instruction has already left the outbox, so a failure here only loses the sign, never the instruction
+// Note when the AI took a send, so the window can show it. The send has already been printed, so a failure here only
+// loses the sign, never the send
 function noteReceived(instruction: string): void {
   try {
-    const { thread, sentAt } = JSON.parse(instruction) as { thread?: { id?: string }; sentAt?: string };
-    if (typeof thread?.id === "string" && typeof sentAt === "string") markReceived({ home: HOME, threadId: thread.id, sentAt });
+    const { id, target, file, comments } = JSON.parse(instruction) as { id?: unknown; target?: unknown; file?: unknown; comments?: unknown };
+    if (typeof id !== "string" || typeof target !== "string" || typeof file !== "string" || !Array.isArray(comments)) return;
+    markReceived({ home: HOME, reportPath: file, target, sendId: id });
   } catch (error) {
-    console.error(`could not mark the message as received: ${(error as Error).message}`);
+    console.error(`could not note that the AI took the send: ${(error as Error).message}`);
   }
 }
 
@@ -245,89 +237,66 @@ async function showReport(request: { target: string | null; path: string }): Pro
 
 type DiskStamp = { mtimeMs: number; size: number } | null;
 
-function runWindow(config: WindowConfig) {
-  host.registerWindow(config.target);
+// What a comment operation from the page asks for (docs/design.md "窓のプロセス")
+type CommentRequest =
+  | { op: "add"; selection: Selection; body: string; shown: DiskStamp }
+  | { op: "edit"; id: string; body: string }
+  | { op: "delete"; id: string }
+  | { op: "reattach"; id: string; selection: Selection; shown: DiskStamp };
 
+// What the window process does for the page, apart from the webview, so the preview (scripts/preview-report.ts) and
+// the tests run the same code. Synchronous: Bun's event loop is stopped while the window runs
+export function createReportWindow(config: { target: string | null; home: string; onRender?: (report: { title: string | null; path: string }) => void }) {
+  const { target, home } = config;
   // The open file. Which version of the file the page shows is kept by the page and sent with every poll (docs/design.md
   // "書き換えた版を取りこぼさない"), so a rendering that failed or never reached the page is sent again on the next poll
   let currentPath: string | null = null;
   // The last rendering error written to the log, so a failure repeated on every poll is logged once
   let lastRenderError: string | null = null;
-  let sections: ReturnType<typeof renderReport>["sections"] = [];
-  if (config.target !== null) outbox.prepare(config.target);
-  const canTalk = config.target !== null;
+  // The text of the last rendering, on which the comments are placed and new selections are read
+  let shownIndex: { stamp: DiskStamp; index: ReportIndex } | null = null;
+  if (target !== null) outbox.prepare(target);
 
-  // The threads as the page should show them: they change with the threads file, and with a new `wait`, which ends
-  // "working" (lib/threads.ts threadState). Like the report, the page sends back the version it shows
-  const threadsVersion = () => {
+  // The comments as the page should show them. They change with the comments file (another window, a send, the AI
+  // taking it), so, like the report, the page sends back the version it shows
+  const commentsVersion = () => {
     if (currentPath === null) return null;
-    const stamp = stampOf(threadsPath(HOME, currentPath));
-    const waitStarted = config.target === null ? null : outbox.lastWaitStarted(config.target);
-    return `${stamp?.mtimeMs ?? "-"}:${stamp?.size ?? "-"}:${waitStarted ?? "-"}`;
+    const stamp = stampOf(commentsPath(home, currentPath));
+    return `${stamp?.mtimeMs ?? "-"}:${stamp?.size ?? "-"}`;
   };
-  const threadsNow = () => {
-    if (currentPath === null) return [];
-    const waitStarted = config.target === null ? null : outbox.lastWaitStarted(config.target);
-    const placed = placeThreads(readThreads(HOME, currentPath).threads, sections);
-    const renamed = placed.filter((t) => t.placement === "renamed" && t.place !== null).map((t) => ({ id: t.id, from: t.heading, to: t.place as SectionRef }));
-    if (renamed.length > 0) {
-      // Saved so the thread keeps following its place; the next poll sends the threads again, already placed exactly
-      try {
-        rememberPlaces({ home: HOME, reportPath: currentPath, places: renamed });
-      } catch (error) {
-        console.error(`could not save where the threads moved: ${(error as Error).message}`);
-      }
+  const commentsNow = () => {
+    // Taken before reading, so a change landing in between is sent again
+    const version = commentsVersion();
+    if (currentPath === null || shownIndex === null) return { comments: [], commentsError: null, delivery: null, commentsVersion: version };
+    try {
+      const data = readComments(home, currentPath);
+      const comments = placeComments({ home, reportPath: currentPath, index: shownIndex.index, target, data });
+      const delivery = target === null ? null : (data.sends[target] ?? null);
+      return { comments, commentsError: null, delivery, commentsVersion: version };
+    } catch (error) {
+      if (!(error instanceof UnreadableComments)) throw error;
+      return { comments: [], commentsError: { path: error.path }, delivery: null, commentsVersion: version };
     }
-    return placed.map((thread) => ({ ...thread, state: threadState(thread, waitStarted) }));
   };
   const renderNow = (path: string) => {
-    const report = renderFile(path);
-    sections = report.sections;
-    webview.title = `${report.title ?? basename(path)} — reportboard${config.target === null ? "" : ` ${config.target}`}`;
-    // Taken before reading, so a change landing in between is sent again
-    const version = threadsVersion();
-    return { ...report, canTalk, threads: threadsNow(), threadsVersion: version };
+    const { index, ...report } = renderFile(path);
+    shownIndex = { stamp: report.stamp, index };
+    config.onRender?.({ title: report.title, path });
+    // text: the report's text, from which the page takes the quote and context of a selection
+    return { ...report, text: index.text, target, ...commentsNow() };
   };
 
-  const webview = new Webview();
-  webview.title = config.target === null ? "reportboard" : `reportboard — ${config.target}`;
-  webview.size = { width: 1440, height: 900, hint: SizeHint.NONE };
-  installEditMenu(config.lang, "reportboard");
-  // For verification: inject a script that drives the page in the real window (docs/reportboard-development.md). Not used normally
-  const devInit = process.env.REPORTBOARD_DEV_INIT_SCRIPT;
-  if (devInit) webview.init(readFileSync(devInit, "utf8"));
+  function open(path: string) {
+    currentPath = path;
+    return renderNow(path);
+  }
 
-  // Bun's event loop is stopped during run(), so callbacks use synchronous I/O only
-  webview.bind("__reportboardLoad", (rid: string) => {
-    // Errors are returned, not thrown: webview-bun turns a thrown Error into "{}" and the message is lost
-    try {
-      const board = host.takeBoard<Board>(rid);
-      currentPath = board.path;
-      return renderNow(board.path);
-    } catch (error) {
-      return { error: (error as Error).message };
-    }
-  });
-
-  webview.bind("__reportboardReady", (rid: string, failed: string | null) => {
-    host.writeAck(rid, { pid: process.pid, failed: failed ?? null } satisfies Ack);
-  });
-
-  // Called by the page every 500 ms with the version it shows (shown). Returns a replace request, and a new rendering
-  // when the file on disk is not that version. renderError: why the new version could not be rendered (sent again next time)
-  // shownThreads: the threadsVersion the page shows; the threads are sent until the page has shown the current ones.
-  // Nothing here may throw past the replace request: a thrown error loses the whole answer
-  webview.bind("__reportboardPoll", (shown: DiskStamp = null, shownThreads: string | null = null) => {
-    let replaceUrl: string | null = null;
-    try {
-      replaceUrl = config.target === null ? null : host.takeReplaceRequest(config.target);
-    } catch (error) {
-      console.error(`could not read the replace request: ${(error as Error).message}`);
-    }
+  // A new rendering when the file on disk is not the version the page shows (shown), else the comments when they are
+  // not the version the page shows (shownComments). Throws nothing: renderError says why the report could not be shown
+  function poll(shown: DiskStamp, shownComments: string | null) {
     let report: ReturnType<typeof renderNow> | null = null;
     let renderError: string | null = null;
-    let threads: ReturnType<typeof threadsNow> | null = null;
-    let version: string | null = null;
+    let comments: ReturnType<typeof commentsNow> | null = null;
     let missing = false;
     if (currentPath !== null) {
       try {
@@ -338,58 +307,118 @@ function runWindow(config: WindowConfig) {
         renderError = next.error?.message ?? null;
         if (next.error !== null && renderError !== lastRenderError) console.error(`could not render ${path}: ${next.error.stack}`);
         lastRenderError = renderError;
-        if (next.unchanged) {
-          version = threadsVersion();
-          if (version !== shownThreads) threads = threadsNow();
-        }
+        if (next.unchanged && commentsVersion() !== shownComments) comments = commentsNow();
       } catch (error) {
         const message = (error as Error).message;
-        if (message !== lastRenderError) console.error(`could not read the conversations: ${(error as Error).stack}`);
+        if (message !== lastRenderError) console.error(`could not read the comments: ${(error as Error).stack}`);
         lastRenderError = message;
         renderError = message;
       }
     }
-    const waiting = config.target !== null && outbox.waiterAlive(config.target);
-    return { replaceUrl, report, renderError, threads, threadsVersion: threads === null ? null : version, missing, waiting };
-  });
+    const waiting = target !== null && outbox.waiterAlive(target);
+    return { report, renderError, comments, missing, waiting };
+  }
 
-  // The user sends something from a section: append it to the thread and queue it for `wait`
-  webview.bind("__reportboardSend", (payload: { threadId: string | null; section: SectionRef; text: string }) => {
-    if (config.target === null || currentPath === null) return { ok: false, error: "no target" };
+  // Add, change, delete or attach again a comment. Returns the comments as they are now, or why it failed (the page
+  // keeps what the user wrote)
+  function comment(request: CommentRequest) {
+    if (currentPath === null || shownIndex === null) return { ok: false, error: "not loaded" };
+    const reportPath = currentPath;
     try {
-      const thread = addUserMessage({ home: HOME, reportPath: currentPath, threadId: payload.threadId, section: payload.section, text: payload.text });
-      outbox.send(config.target, {
-        file: currentPath,
-        section: {
-          level: thread.heading.level,
-          heading: thread.heading.text,
-          ...(thread.heading.row === undefined ? {} : { row: thread.heading.row.name }),
-        },
-        thread: { id: thread.id, messages: thread.messages },
-        instruction: payload.text,
-        reply: `reportboard reply --thread ${thread.id} --file <path>`,
-        sentAt: thread.messages[thread.messages.length - 1].at,
-      });
-      return { ok: true, threadId: thread.id, threads: threadsNow() };
+      if (request.op === "add" || request.op === "reattach") {
+        const shownMatches = sameStamp(shownIndex.stamp, request.shown);
+        const selection = request.selection;
+        if (request.op === "add") addComment({ home, reportPath, index: shownIndex.index, selection, shownMatches, body: request.body });
+        else reattachComment({ home, reportPath, index: shownIndex.index, id: request.id, selection, shownMatches });
+      } else if (request.op === "edit") editComment({ home, reportPath, id: request.id, body: request.body });
+      else removeComment({ home, reportPath, id: request.id });
+      return { ok: true, ...commentsNow() };
     } catch (error) {
+      if (error instanceof SelectionGone) return { ok: false, error: "gone" };
+      if (error instanceof UnreadableComments) return { ok: false, error: "unreadable", path: error.path };
       return { ok: false, error: (error as Error).message };
+    }
+  }
+
+  // "Send to AI": every comment, placed on the Markdown on disk now (it may be newer than the page shows), goes to the
+  // outbox with the note. Only after that do the comments get their send mark (docs/design.md "送る順番")
+  function send(payload: { instruction: string }) {
+    if (target === null) return { ok: false, error: "unnamed" };
+    if (currentPath === null) return { ok: false, error: "not loaded" };
+    const reportPath = currentPath;
+    const instruction = typeof payload?.instruction === "string" ? payload.instruction.trim() : "";
+    let index: ReportIndex;
+    try {
+      index = renderFile(reportPath).index;
+    } catch (error) {
+      return { ok: false, error: "missing", detail: (error as Error).message };
+    }
+    try {
+      const { comments, updated } = commentsToSend({ home, reportPath, index, target });
+      if (comments.length === 0 && instruction === "") return { ok: false, error: "empty" };
+      const sentAt = new Date().toISOString();
+      const { id } = outbox.send(target, { file: reportPath, instruction, comments, sentAt });
+      let markError: string | null = null;
+      try {
+        markSent({ home, reportPath, target, sendId: id, at: sentAt, updated });
+      } catch (error) {
+        markError = (error as Error).message;
+        console.error(`sent, but could not mark the comments as sent: ${markError}`);
+      }
+      return { ok: true, sentAt, markError, waiting: outbox.waiterAlive(target), ...commentsNow() };
+    } catch (error) {
+      if (error instanceof UnreadableComments) return { ok: false, error: "unreadable", path: error.path };
+      return { ok: false, error: (error as Error).message };
+    }
+  }
+
+  return { open, poll, comment, send, currentPath: () => currentPath };
+}
+
+function runWindow(config: WindowConfig) {
+  host.registerWindow(config.target);
+  const webview = new Webview();
+  const report = createReportWindow({
+    target: config.target,
+    home: HOME,
+    onRender: ({ title, path }) => {
+      webview.title = `${title ?? basename(path)} — reportboard${config.target === null ? "" : ` ${config.target}`}`;
+    },
+  });
+  webview.title = config.target === null ? "reportboard" : `reportboard — ${config.target}`;
+  webview.size = { width: 1440, height: 900, hint: SizeHint.NONE };
+  installEditMenu(config.lang, "reportboard");
+  // For verification: inject a script that drives the page in the real window (docs/reportboard-development.md). Not used normally
+  const devInit = process.env.REPORTBOARD_DEV_INIT_SCRIPT;
+  if (devInit) webview.init(readFileSync(devInit, "utf8"));
+
+  // Errors are returned, not thrown: webview-bun turns a thrown Error into "{}" and the message is lost
+  webview.bind("__reportboardLoad", (rid: string) => {
+    try {
+      return report.open(host.takeBoard<Board>(rid).path);
+    } catch (error) {
+      return { error: (error as Error).message };
     }
   });
 
-  // The user resets the report from the top bar: its conversations go, and so do the messages from it nobody has taken
-  // yet (from any window showing it), so no AI later gets a message whose conversation is gone. The report is not touched
-  webview.bind("__reportboardReset", () => {
-    if (config.target === null || currentPath === null) return { ok: false, error: "no target" };
-    const path = currentPath;
-    try {
-      const removed = resetThreads({ home: HOME, reportPath: path });
-      const withdrawn = outbox.targets().reduce((sum, target) => sum + outbox.discard(target, (m) => m.file === path), 0);
-      console.error(`reset ${path}: ${removed.length} conversations, ${withdrawn} messages not taken`);
-      return { ok: true, threads: threadsNow() };
-    } catch (error) {
-      return { ok: false, error: (error as Error).message };
-    }
+  webview.bind("__reportboardReady", (rid: string, failed: string | null) => {
+    host.writeAck(rid, { pid: process.pid, failed: failed ?? null } satisfies Ack);
   });
+
+  // Called by the page every 500 ms with the version of the report and of the comments it shows. Nothing here may throw
+  // past the replace request: a thrown error loses the whole answer
+  webview.bind("__reportboardPoll", (shown: DiskStamp = null, shownComments: string | null = null) => {
+    let replaceUrl: string | null = null;
+    try {
+      replaceUrl = config.target === null ? null : host.takeReplaceRequest(config.target);
+    } catch (error) {
+      console.error(`could not read the replace request: ${(error as Error).message}`);
+    }
+    return { replaceUrl, ...report.poll(shown, shownComments) };
+  });
+
+  webview.bind("__reportboardComment", (request: CommentRequest) => report.comment(request));
+  webview.bind("__reportboardSendComments", (payload: { instruction: string }) => report.send(payload));
 
   // The page reports here what went wrong on its side, so it reaches the window's log
   webview.bind("__reportboardLog", (text: string) => {
@@ -399,7 +428,7 @@ function runWindow(config: WindowConfig) {
   // Links leave the window. Web pages open in the browser. A local file is only revealed in Finder, never opened,
   // because `open` would launch an app or a script that a link in the Markdown points at
   webview.bind("__reportboardOpen", (href: string) => {
-    const args = openArgsFor(href, currentPath);
+    const args = openArgsFor(href, report.currentPath());
     if (args === null) return { ok: false };
     const result = spawnSync("open", args);
     return { ok: result.status === 0 };

@@ -1,226 +1,417 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { Window } from "happy-dom";
-import { renderReport } from "../lib/report.ts";
+import { createReportWindow } from "../reportboard.ts";
+import { commentsPath } from "../lib/comments.ts";
 
-// The page script of reportboard.html, run in happy-dom with the bound functions stubbed (no layout, so no row is clipped)
-// enterKey.js is inlined: the page loads it from its own directory, which happy-dom cannot fetch
+// The page script of reportboard.html, run in happy-dom. The bound functions call the window process's own code
+// (createReportWindow) on a real file, with the comments kept in a temporary directory. happy-dom has no layout, so no
+// row counts as clipped and cards are not placed by height
 const ENTER_KEY = readFileSync(resolve(import.meta.dir, "../enterKey.js"), "utf8");
 const PAGE = readFileSync(resolve(import.meta.dir, "../reportboard.html"), "utf8").replace(
   '<script src="enterKey.js"></script>',
   () => `<script>${ENTER_KEY}</script>`,
 );
-const windows: Window[] = [];
-
-// next: the report as edited later; the first poll delivers it, as when the file changes on disk
-async function openPage(md: string, threads: unknown[], next?: string) {
-  const reportOf = (text: string, modifiedAt: number) =>
-    ({ path: "/r/report.md", name: "report.md", dir: "/r", modifiedAt, ...renderReport(text, { baseDir: "/r" }), canTalk: true, threads });
-  const report = reportOf(md, 0);
-  const edited = next === undefined ? null : reportOf(next, 1);
-  const stubs = `<script>
-window.__reportboardLoad = async () => (${JSON.stringify(report).replaceAll("</", "<\\/")});
-window.__reportboardReady = async () => {};
-window.__resets = 0;
-window.__reportboardReset = async () => {
-  window.__resets += 1;
-  return { ok: true, threads: [] };
-};
-let pendingEdit = ${JSON.stringify(edited).replaceAll("</", "<\\/")};
-window.__reportboardPoll = async () => {
-  const report = pendingEdit;
-  pendingEdit = null;
-  return { replaceUrl: null, report, threads: null, missing: false, waiting: false };
-};
-</script>`;
-  const window = new Window({
-    url: "http://localhost/?rid=test&lang=en",
-    // The script is this repo's own page
-    settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
-  });
-  windows.push(window);
-  window.document.write(PAGE.replace("<script>", `${stubs}\n<script>`));
-  // The page polls forever, so wait for the first rendering (or its error) instead of for the page to settle
-  for (let i = 0; i < 100 && window.document.querySelector(".ledger-row, .thread, .message.is-error") === null; i++) await Bun.sleep(10);
-  return window.document;
+const STUBS = `<script>
+for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
+  window[name] = async (...args) => JSON.parse(JSON.stringify(window.__api[name](...args) ?? null));
 }
+</script>`;
+const windows: Window[] = [];
+const dirs: string[] = [];
+const outboxes: string[] = [];
 
 afterEach(async () => {
   for (const window of windows.splice(0)) await window.happyDOM.close();
+  for (const dir of dirs.splice(0)) {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  for (const dir of outboxes.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("reportboard page", () => {
-  test("a breakdown row without details that has a saved conversation opens to show it", async () => {
-    const md = "## Breakdown\n\n- E. Camera — 4.5 days. Screen 1.5, tests 1\n- F. Brand kit — 9 days\n";
-    const threads = [
-      {
-        id: "t-1",
-        heading: { id: "row-3", level: 2, text: "Breakdown", occurrence: 0, row: { name: "F. Brand kit", occurrence: 0 } },
-        sectionId: "row-3",
-        messages: [
-          { from: "user", text: "Split it", at: "2026-10-13T01:00:00.000Z" },
-          { from: "ai", text: "Logo, colours, type", at: "2026-10-13T01:01:00.000Z" },
-        ],
-      },
-    ];
-    const document = await openPage(md, threads);
-    expect(document.querySelector(".message.is-error")?.textContent ?? null).toBeNull();
-    const short = document.getElementById("row-3")!;
-    expect(short.classList.contains("is-open")).toBe(true);
-    expect(short.classList.contains("has-more")).toBe(true);
-    expect(short.querySelector(".thread")!.hasAttribute("hidden")).toBe(false);
-    expect(short.querySelectorAll(".message-item").length).toBe(2);
-    // The same open/close button as a row with details
-    const more = short.querySelector(".ledger-more")!;
-    expect(more.getAttribute("aria-label")).toBe("Show less");
-    const other = document.getElementById("row-2")!.querySelector(".ledger-more")!;
-    expect(other.getAttribute("aria-label")).toBe("Read more");
-    expect(more.className).toBe(other.className);
-  });
-
-  test("the AI getting a message shows under the conversation until its reply comes; its replies read as one", async () => {
-    const md = "## Result\n\nText\n";
-    const heading = { level: 2, text: "Result", occurrence: 0 };
-    const user = { from: "user", text: "Fix it", at: "2026-10-13T01:00:00.000Z", receivedAt: "2026-10-13T01:00:01.000Z" };
-    const ai = (text: string, minute: number) => ({ from: "ai", text, at: `2026-10-13T01:0${minute}:00.000Z` });
-    const panelOf = async (thread: Record<string, unknown>) => {
-      const document = await openPage(md, [{ id: "t-1", heading, sectionId: "section-1", ...thread }]);
-      return document.querySelector(".thread")!;
-    };
-
-    const received = await panelOf({ messages: [user], state: "received" });
-    const pending = received.querySelectorAll(".message-item.is-pending");
-    expect(pending.length).toBe(1);
-    expect(pending[0].textContent).toContain("Got it. Writing a reply");
-    expect(received.querySelector(".message-note")!.textContent).toStartWith("The AI took this at");
-    expect(received.querySelector(".composer-status")!.textContent).toBe("The AI is working on it. What you add is kept and reaches the AI");
-
-    const sent = await panelOf({ messages: [{ ...user, receivedAt: undefined }], state: "sent" });
-    expect(sent.querySelector(".is-pending")).toBeNull();
-    // No wait is running in this page: the message is kept, and the box says how to deliver it
-    expect(sent.querySelector(".composer-status")!.textContent).toContain("Sent (saved). The AI is not waiting right now");
-    expect(sent.querySelector(".message-note.is-unread")!.textContent).toBe("The AI has not taken this yet");
-
-    const working = await panelOf({ messages: [user, ai("On it", 1), ai("Checking the table", 2)], state: "working" });
-    const workingItems = [...working.querySelectorAll(".message-item")];
-    expect(workingItems.length).toBe(4);
-    // Under the latest reply, as part of the AI's replies
-    expect(workingItems[3].classList.contains("is-pending")).toBe(true);
-    expect(workingItems[3].classList.contains("is-continued")).toBe(true);
-    expect(workingItems[3].textContent).toContain("Still working on it");
-    expect(working.querySelector(".composer-status")!.textContent).toBe("The AI is working on it. What you add is kept and reaches the AI");
-
-    const replied = await panelOf({ messages: [user, ai("On it", 1), ai("Checking the table", 2), ai("Done", 3)], state: null });
-    expect(replied.querySelector(".is-pending")).toBeNull();
-    // Answered messages carry no note
-    expect(replied.querySelector(".message-note")).toBeNull();
-    expect([...replied.querySelectorAll(".message-item")].map((li) => li.classList.contains("is-continued"))).toEqual([false, false, true, true]);
-    expect(replied.querySelector(".composer-status")!.textContent).not.toContain("working");
-  });
-
-  test("no conversation is left out: a removed row's under its heading, a second one on a section, one whose heading is gone near the top", async () => {
-    const md = "# Estimate\n\nLead\n\n## Phase 4 — 49 days\n\n- D. Camera — 4.5 days\n- E. Selfie — 5.5 days\n\n## Notes\n\nText\n";
-    const message = (text: string) => ({ from: "user", text, at: "2026-10-14T07:27:27.000Z", receivedAt: "2026-10-14T07:27:28.000Z" });
-    const threads = [
-      { id: "t-own", heading: { level: 2, text: "Phase 4 — 49 days", occurrence: 0 }, sectionId: "section-1", placement: "exact", messages: [message("own")] },
-      { id: "t-row", heading: { level: 2, text: "Phase 4 — 51 days", occurrence: 0, row: { name: "M. Concierge", occurrence: 0 } }, sectionId: "section-1", placement: "moved", messages: [message("row gone")] },
-      { id: "t-second", heading: { level: 2, text: "Notes", occurrence: 0 }, sectionId: "section-4", placement: "exact", messages: [message("first on notes")] },
-      { id: "t-third", heading: { level: 2, text: "Notes", occurrence: 0 }, sectionId: "section-4", placement: "exact", messages: [message("second on notes")] },
-      { id: "t-lost", heading: { level: 2, text: "Risks", occurrence: 0 }, sectionId: null, placement: null, messages: [message("lost")] },
-    ];
-    const document = await openPage(md, threads);
-    const texts = [...document.querySelectorAll(".thread")].map((p) => [p.querySelector(".thread-origin")?.textContent ?? null, p.querySelector(".message-text")?.textContent ?? null]);
-    expect(texts).toEqual([
-      // Near the top, under the title
-      ["Started on: Risks", "lost"],
-      [null, "own"],
-      ["Started on: Phase 4 — 51 days › M. Concierge (this item is no longer in the report)", "row gone"],
-      // The rows' own boxes, empty
-      [null, null],
-      [null, null],
-      [null, "first on notes"],
-      ["Started on: Notes", "second on notes"],
-    ]);
-    const orphans = document.getElementById("orphans")!;
-    expect(orphans.previousElementSibling!.matches("h1.report-title")).toBe(true);
-    const jump = document.getElementById("lost-jump")!;
-    expect((jump as unknown as { hidden: boolean }).hidden).toBe(false);
-    expect(jump.textContent).toBe("1 conversation whose heading is gone — show");
-    for (const panel of document.querySelectorAll(".thread")) if (panel.querySelector(".message-text")) expect((panel as unknown as { hidden: boolean }).hidden).toBe(false);
-  });
-
-  test("a changed detail of a breakdown row marks the row, which shows even while the row is closed", async () => {
-    const md = "## Breakdown\n\n- A. Camera — 4.5 days\n  - Screen 1.5\n  - Tests 1\n- B. Brand kit — 9 days\n  - Logo 3\n";
-    const document = await openPage(md, [], md.replace("Tests 1", "Tests and devices 1"));
-    for (let i = 0; i < 200 && document.querySelector(".is-changed") === null; i++) await Bun.sleep(10);
-    const marked = [...document.querySelectorAll(".is-changed")];
-    expect(marked.length).toBe(1);
-    expect(marked[0].classList.contains("ledger-row")).toBe(true);
-    expect(marked[0].textContent).toContain("A. Camera");
-  });
-
-  test("reset asks in the window, then clears the conversations and the change marks; cancelling keeps them", async () => {
-    const md = "## Result\n\nText\n\n## Notes\n\nOld note\n";
-    const threads = [
-      {
-        id: "t-1",
-        heading: { level: 2, text: "Result", occurrence: 0 },
-        sectionId: "section-1",
-        placement: "exact",
-        state: "sent",
-        messages: [
-          { from: "user", text: "Fix it", at: "2026-10-14T01:00:00.000Z" },
-          { from: "user", text: "And this", at: "2026-10-14T01:00:05.000Z" },
-        ],
-      },
-    ];
-    const document = await openPage(md, threads, md.replace("Old note", "New note"));
-    for (let i = 0; i < 200 && document.querySelector(".is-changed") === null; i++) await Bun.sleep(10);
-    const w = document.defaultView as unknown as { __resets: number };
-    const hidden = (id: string) => (document.getElementById(id) as unknown as { hidden: boolean }).hidden;
-    const reset = document.getElementById("reset") as unknown as HTMLButtonElement;
-    expect(hidden("reset")).toBe(false);
-    expect(reset.textContent).toBe("Reset conversations and marks");
-    expect(hidden("reset-confirm")).toBe(true);
-
-    reset.click();
-    expect(hidden("reset-confirm")).toBe(false);
-    expect(document.getElementById("reset-text")!.textContent).toBe(
-      "This deletes the 1 conversation with the AI on this report and the change marks. It cannot be undone. The report itself does not change. 2 messages the AI has not taken yet will not reach it.",
-    );
-    // The safe choice has the focus
-    expect(document.activeElement?.id).toBe("reset-cancel");
-    (document.getElementById("reset-cancel") as unknown as HTMLButtonElement).click();
-    expect(hidden("reset-confirm")).toBe(true);
-    expect(w.__resets).toBe(0);
-    expect(document.querySelectorAll(".message-item").length).toBe(2);
-
-    reset.click();
-    (document.getElementById("reset-do") as unknown as HTMLButtonElement).click();
-    for (let i = 0; i < 100 && w.__resets === 0; i++) await Bun.sleep(10);
+async function until(check: () => boolean, what: string) {
+  for (let i = 0; i < 300; i++) {
+    if (check()) return;
     await Bun.sleep(10);
-    expect(w.__resets).toBe(1);
-    expect(document.querySelectorAll(".message-item").length).toBe(0);
-    expect(document.querySelectorAll(".is-changed").length).toBe(0);
-    expect(hidden("changes-jump")).toBe(true);
-    expect(hidden("reset-confirm")).toBe(true);
-    // Nothing left to reset
-    expect(hidden("reset")).toBe(true);
-    expect(document.getElementById("status")!.textContent).toBe("Deleted the conversations and marks");
-    for (const panel of document.querySelectorAll(".thread")) expect((panel as unknown as { hidden: boolean }).hidden).toBe(true);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+async function openPage(md: string, options: { target?: string | null } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "rb-page-"));
+  dirs.push(dir);
+  const path = join(dir, "report.md");
+  writeFileSync(path, md);
+  const home = join(dir, "home");
+  const target = options.target === undefined ? `test-${process.pid}-${Math.random().toString(16).slice(2, 8)}` : options.target;
+  if (target !== null) outboxes.push(join(`/tmp/reportboard-${process.getuid?.() ?? 0}`, "outbox", target));
+  const api = createReportWindow({ target, home });
+  const logs: string[] = [];
+  const window = new Window({
+    url: "http://localhost/?rid=test&lang=en",
+    settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
+  });
+  windows.push(window);
+  (window as unknown as { __api: Record<string, (...a: never[]) => unknown> }).__api = {
+    __reportboardLoad: () => api.open(path),
+    __reportboardReady: () => null,
+    __reportboardPoll: (shown, shownComments) => ({ replaceUrl: null, ...api.poll(shown, shownComments) }),
+    __reportboardComment: (request) => api.comment(request),
+    __reportboardSendComments: (payload) => api.send(payload),
+    __reportboardLog: (text) => {
+      logs.push(text);
+      return null;
+    },
+    __reportboardOpen: () => ({ ok: false }),
+    __reportboardClose: () => null,
+  };
+  window.document.write(PAGE.replace("<script>", `${STUBS}\n<script>`));
+  const document = window.document;
+  await until(() => document.querySelector("#report [data-o], .message.is-error") !== null, "the first rendering");
+  return { window, document, path, home, target, api, logs };
+}
+
+type Page = Awaited<ReturnType<typeof openPage>>;
+
+// Select the text quote (the n-th occurrence inside selector) as a user would, then press ⌘⌥M
+function select(page: Page, selector: string, quote: string, endSelector?: string, endQuote?: string) {
+  const { document, window } = page;
+  const find = (sel: string, text: string) => {
+    for (const el of document.querySelectorAll(sel)) {
+      const walker = document.createTreeWalker(el, window.NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const at = (node as unknown as Text).data.indexOf(text);
+        if (at !== -1) return { node, at };
+      }
+    }
+    throw new Error(`not on the page: ${text}`);
+  };
+  const a = find(selector, quote);
+  const b = endSelector === undefined ? a : find(endSelector, endQuote as string);
+  const range = document.createRange();
+  range.setStart(a.node, a.at);
+  range.setEnd(b.node, b.at + (endQuote ?? quote).length);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+async function addComment(page: Page, body: string) {
+  const { document, window } = page;
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
+  const box = document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement;
+  expect(box).not.toBeNull();
+  box.value = body;
+  box.dispatchEvent(new window.Event("input", { bubbles: true }));
+  box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await until(() => document.querySelector('.comment-card[data-key="draft"]') === null, "the comment to be saved");
+}
+
+const cards = (page: Page) => [...page.document.querySelectorAll("#comment-cards .comment-card")].map((c) => c.querySelector(".comment-body")?.textContent);
+const marked = (page: Page) => [...page.document.querySelectorAll("mark.comment-mark")].map((m) => m.textContent).join("|");
+
+const REPORT = [
+  "# Estimate",
+  "",
+  "The work splits into two parts and takes about two months.",
+  "",
+  "## Breakdown — 51 days",
+  "",
+  "- A. Camera check — 4.5 days. Setup and the adapter",
+  "  - Setup 0.5",
+  "  - Adapter 0.5",
+  "",
+  "  > Assumes the existing form",
+  "- B. Selfie capture — 9 days",
+  "",
+  "| Item | Days |",
+  "|---|---|",
+  "| Screens | 4.5 |",
+  "| Total | 4.5 |",
+  "",
+  "```sh",
+  "bun test",
+  "```",
+  "",
+].join("\n");
+
+describe("commenting on the report", () => {
+  test.each([
+    ["a paragraph", "#report p", "two parts"],
+    ["a heading", "#report h2", "51 days"],
+    ["a table cell", "#report td", "Screens"],
+    ["the number of a breakdown row", "#report .ledger-num", "4.5"],
+    ["the name of a breakdown row", "#report .ledger-name", "Selfie"],
+    ["an item in a row's details", "#report .ledger-body li", "Adapter"],
+    ["a note in a row's details", "#report .ledger-body blockquote", "existing form"],
+    ["code", "#report pre", "bun test"],
+  ])("on %s: saved, marked and shown again when the window opens again", async (_, selector, quote) => {
+    const page = await openPage(REPORT);
+    select(page, selector, quote);
+    await addComment(page, "Look at this");
+    expect(cards(page)).toEqual(["Look at this"]);
+    expect(marked(page)).toBe(quote);
+    // Opened again (another window on the same report): the same comment on the same text
+    const again = createReportWindow({ target: null, home: page.home }).open(page.path);
+    expect(again.comments.map((c) => [c.body, again.text.slice(c.start ?? 0, c.end ?? 0)])).toEqual([["Look at this", quote]]);
   });
 
-  test("with only change marks, reset clears them without asking and touches no conversation", async () => {
-    const md = "## Notes\n\nOld note\n";
-    const document = await openPage(md, [], md.replace("Old note", "New note"));
-    for (let i = 0; i < 200 && document.querySelector(".is-changed") === null; i++) await Bun.sleep(10);
+  test("a selection across blocks is one comment", async () => {
+    const page = await openPage(REPORT);
+    select(page, "#report h2", "Breakdown", "#report .ledger-name", "Camera");
+    await addComment(page, "From the heading to the first row");
+    expect(cards(page)).toEqual(["From the heading to the first row"]);
+    expect(marked(page)).toContain("Breakdown");
+    expect(marked(page)).toContain("Camera");
+  });
+
+  test("Esc drops the comment being written; Shift+Enter is a new line", async () => {
+    const page = await openPage(REPORT);
+    const { document, window } = page;
+    select(page, "#report p", "two parts");
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
+    const box = () => document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement | null;
+    box()!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
+    expect(box()).not.toBeNull();
+    box()!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(box()).toBeNull();
+    expect(existsSync(commentsPath(page.home, page.path))).toBe(false);
+  });
+
+  test("a comment's text can be changed and the comment deleted", async () => {
+    const page = await openPage(REPORT);
+    const { document, window } = page;
+    select(page, "#report p", "two parts");
+    await addComment(page, "First");
+    (document.querySelector(".comment-body") as unknown as HTMLElement).click();
+    const box = document.querySelector("#comment-cards textarea") as unknown as HTMLTextAreaElement;
+    box.value = "Second";
+    box.dispatchEvent(new window.Event("input", { bubbles: true }));
+    box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await until(() => cards(page)[0] === "Second", "the changed text");
+    const remove = [...document.querySelectorAll(".comment-foot .text-button")].find((b) => b.textContent === "Delete") as unknown as HTMLElement;
+    remove.click();
+    await until(() => cards(page).length === 0, "the comment to go");
+    expect(marked(page)).toBe("");
+    expect(existsSync(commentsPath(page.home, page.path))).toBe(false);
+  });
+
+  test("clicking commented text brings its comment forward; clicking its quote goes to the text", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report p", "two parts");
+    await addComment(page, "One");
+    select(page, "#report td", "Screens");
+    await addComment(page, "Two");
+    (document.querySelectorAll("mark.comment-mark")[1] as unknown as HTMLElement).click();
+    expect(document.querySelector(".comment-card.is-active .comment-body")?.textContent).toBe("Two");
+    (document.querySelector(".comment-card .comment-quote") as unknown as HTMLElement).click();
+    expect(document.querySelector(".comment-card.is-active .comment-body")?.textContent).toBe("One");
+    expect(document.querySelector("mark.comment-mark.is-active")?.textContent).toBe("two parts");
+  });
+
+  test("a comment in the closed details of a row opens the row when its quote is clicked", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report .ledger-body li", "Adapter");
+    await addComment(page, "Why?");
+    // happy-dom has no layout: the row's details are made to measure as clipped
+    const text = document.querySelector(".ledger-row .ledger-text") as unknown as HTMLElement;
+    Object.defineProperty(text, "scrollHeight", { value: 100 });
+    Object.defineProperty(text, "clientHeight", { value: 40 });
+    (document.querySelector(".ledger-row") as unknown as HTMLElement).classList.add("has-more");
+    const mark = document.querySelector("mark.comment-mark") as unknown as HTMLElement;
+    // The mark sits in the hidden part of the closed row
+    mark.getBoundingClientRect = () => ({ top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    (document.querySelector(".comment-card .comment-quote") as unknown as HTMLElement).click();
+    expect(document.querySelector(".ledger-row")?.classList.contains("is-open")).toBe(true);
+  });
+});
+
+describe("the report is rewritten", () => {
+  test("comments follow; one whose text is gone is listed under the title and counted in the bar", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report h2", "51 days");
+    await addComment(page, "Too much");
+    select(page, "#report .ledger-body li", "Adapter 0.5");
+    await addComment(page, "Drop it");
+    writeFileSync(page.path, REPORT.replace("— 51 days", "— 49 days").replace("  - Adapter 0.5\n", ""));
+    await until(() => document.getElementById("lost-comments") !== null, "the lost comments");
+    expect(document.querySelector(".lost-comments .comment-body")?.textContent).toBe("Drop it");
+    // Under the title
+    expect(document.querySelector("#report h1")?.nextElementSibling?.id).toBe("lost-comments");
+    expect(document.getElementById("lost-jump")?.textContent).toBe("1 comment lost their place — show");
+    expect((document.getElementById("lost-jump") as unknown as { hidden: boolean }).hidden).toBe(false);
+    expect(cards(page)).toEqual(["Too much"]);
+    expect(document.querySelector("#comment-cards .comment-original")?.textContent).toBe("Was: 51 days");
+    expect(marked(page)).toContain("49 days");
+  });
+
+  test("a lost comment is attached to the current selection", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report .ledger-body li", "Adapter 0.5");
+    await addComment(page, "Drop it");
+    writeFileSync(page.path, REPORT.replace("  - Adapter 0.5\n", ""));
+    await until(() => document.getElementById("lost-comments") !== null, "the lost comments");
+    select(page, "#report .ledger-body li", "Setup 0.5");
+    const attach = [...document.querySelectorAll(".lost-comments .text-button")].find((b) => b.textContent === "Attach to selection") as unknown as HTMLElement;
+    attach.click();
+    await until(() => document.getElementById("lost-comments") === null, "the comment to be attached");
+    expect(marked(page)).toBe("Setup 0.5");
+  });
+
+  test("the comment marks and the change marks both show on the same text", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report p", "two parts");
+    await addComment(page, "Which?");
+    writeFileSync(page.path, REPORT.replace("about two months", "about ten weeks"));
+    await until(() => document.querySelector(".is-changed") !== null, "the change marks");
+    const changed = document.querySelector(".is-changed");
+    expect(changed?.querySelector("mark.comment-mark")?.textContent).toBe("two parts");
+  });
+
+  test("a changed detail of a breakdown row marks the row", async () => {
+    const md = "## Breakdown\n\n- A. Camera — 4.5 days\n  - Screen 1.5\n  - Tests 1\n- B. Brand kit — 9 days\n  - Logo 3\n";
+    const page = await openPage(md);
+    writeFileSync(page.path, md.replace("Tests 1", "Tests and devices 1"));
+    await until(() => page.document.querySelector(".is-changed") !== null, "the change marks");
+    const changed = [...page.document.querySelectorAll(".is-changed")];
+    expect(changed.length).toBe(1);
+    expect(changed[0].classList.contains("ledger-row")).toBe(true);
+  });
+
+  test("the button in the bar clears the change marks, not the comments", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report p", "two parts");
+    await addComment(page, "Keep me");
+    writeFileSync(page.path, REPORT.replace("51 days", "50 days"));
+    await until(() => document.querySelector(".is-changed") !== null, "the change marks");
     const reset = document.getElementById("reset") as unknown as HTMLButtonElement;
+    expect(reset.textContent).toBe("Clear the change marks");
     reset.click();
-    expect((document.getElementById("reset-confirm") as unknown as { hidden: boolean }).hidden).toBe(true);
     expect(document.querySelectorAll(".is-changed").length).toBe(0);
-    expect((document.defaultView as unknown as { __resets: number }).__resets).toBe(0);
     expect((reset as unknown as { hidden: boolean }).hidden).toBe(true);
-    expect(document.getElementById("status")!.textContent).toBe("Cleared the change marks");
+    expect(cards(page)).toEqual(["Keep me"]);
+    expect(document.getElementById("status")?.textContent).toBe("Cleared the change marks");
+  });
+});
+
+describe("sending to the AI", () => {
+  const sent = (page: Page) => {
+    const dir = join(`/tmp/reportboard-${process.getuid?.() ?? 0}`, "outbox", page.target as string);
+    return existsSync(dir) ? (require("node:fs").readdirSync(dir) as string[]).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(dir, f), "utf8"))) : [];
+  };
+
+  async function send(page: Page, note: string) {
+    const { document, window } = page;
+    (document.getElementById("send-open") as unknown as HTMLElement).click();
+    const box = document.getElementById("send-note") as unknown as HTMLTextAreaElement;
+    box.value = note;
+    box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  }
+
+  test("every comment goes with the note; the comments get the send mark; the report does not change", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report td", "4.5");
+    await addComment(page, "Less?");
+    select(page, "#report .ledger-name", "Camera check");
+    await addComment(page, "Split it");
+    await send(page, "Fix what I commented on");
+    await until(() => sent(page).length === 1, "the send");
+    const [message] = sent(page);
+    expect(message.instruction).toBe("Fix what I commented on");
+    expect(message.file).toBe(page.path);
+    expect(message.comments).toEqual([
+      { id: expect.any(String), section: { level: 2, heading: "Breakdown — 51 days", row: "A. Camera check" }, line: 7, endLine: 7, quote: "Camera check", comment: "Split it", sentBefore: false },
+      { id: expect.any(String), section: { level: 2, heading: "Breakdown — 51 days" }, line: 16, endLine: 16, quote: "4.5", comment: "Less?", sentBefore: false },
+    ]);
+    await until(() => document.querySelectorAll(".comment-sent.is-sent").length === 2, "the send marks");
+    expect((document.getElementById("send-panel") as unknown as { hidden: boolean }).hidden).toBe(true);
+    // Nobody is receiving: the window says the send is kept and how to get it to the AI
+    expect((document.getElementById("delivery-notice") as unknown as { hidden: boolean }).hidden).toBe(false);
+    expect(readFileSync(page.path, "utf8")).toBe(REPORT);
+  });
+
+  test("a comment being written is saved first and sent with the others", async () => {
+    const page = await openPage(REPORT);
+    const { document, window } = page;
+    select(page, "#report p", "two parts");
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
+    const box = document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement;
+    box.value = "Not saved yet";
+    box.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await send(page, "");
+    await until(() => sent(page).length === 1, "the send");
+    expect(sent(page)[0].comments.map((c: { comment: string }) => c.comment)).toEqual(["Not saved yet"]);
+  });
+
+  test("lines are those of the Markdown on disk, also when the window has not reloaded it yet", async () => {
+    const page = await openPage(REPORT);
+    select(page, "#report td", "Screens");
+    await addComment(page, "x");
+    const before = sent(page).length;
+    // The AI adds two lines at the top; the send comes before the next poll
+    writeFileSync(page.path, REPORT.replace("# Estimate\n", "# Estimate\n\nA new line.\n"));
+    const result = page.api.send({ instruction: "" }) as { ok: boolean };
+    expect(result.ok).toBe(true);
+    expect(sent(page).length).toBe(before + 1);
+    expect(sent(page).at(-1).comments[0].line).toBe(18);
+  });
+
+  test("nothing to send: no comment and no note", async () => {
+    const page = await openPage(REPORT);
+    await send(page, "");
+    await until(() => (page.document.getElementById("send-error")?.textContent ?? "") !== "", "the reason");
+    expect(page.document.getElementById("send-error")?.textContent).toBe("There is nothing to send: no comments and no note");
+    expect(sent(page)).toEqual([]);
+  });
+
+  test("an unnamed window keeps comments but cannot send", async () => {
+    const page = await openPage(REPORT, { target: null });
+    select(page, "#report p", "two parts");
+    await addComment(page, "Kept");
+    expect(cards(page)).toEqual(["Kept"]);
+    expect((page.document.getElementById("send-open") as unknown as HTMLButtonElement).disabled).toBe(true);
+    expect(page.document.getElementById("comments-hint")?.textContent).toContain("named window (--target)");
+  });
+});
+
+describe("what the user wrote is not lost", () => {
+  test("saving fails: the text stays in the box with the reason", async () => {
+    const page = await openPage(REPORT);
+    const { document, window } = page;
+    // The comments cannot be written
+    rmSync(page.home, { recursive: true, force: true });
+    writeFileSync(page.home, "not a directory");
+    select(page, "#report p", "two parts");
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "µ", code: "KeyM", metaKey: true, altKey: true, bubbles: true }));
+    const box = document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement;
+    box.value = "Do not lose me";
+    box.dispatchEvent(new window.Event("input", { bubbles: true }));
+    box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await until(() => (document.querySelector('.comment-card[data-key="draft"] .form-error')?.textContent ?? "") !== "", "the error");
+    expect((document.querySelector('.comment-card[data-key="draft"] textarea') as unknown as HTMLTextAreaElement).value).toBe("Do not lose me");
+    expect(document.querySelector('.comment-card[data-key="draft"] .form-error')?.textContent).toStartWith("Could not save");
+    rmSync(page.home, { force: true });
+  });
+
+  test("an unreadable comments file is not written over and the window says where it is", async () => {
+    const page = await openPage(REPORT);
+    const { document } = page;
+    select(page, "#report p", "two parts");
+    await addComment(page, "First");
+    writeFileSync(commentsPath(page.home, page.path), "{ broken");
+    await until(() => !(document.getElementById("comments-error") as unknown as { hidden: boolean }).hidden, "the notice");
+    expect(document.getElementById("comments-error")?.textContent).toContain(commentsPath(page.home, page.path));
+    expect(page.api.comment({ op: "delete", id: "x" })).toMatchObject({ ok: false, error: "unreadable" });
+    expect(readFileSync(commentsPath(page.home, page.path), "utf8")).toBe("{ broken");
   });
 });

@@ -154,18 +154,20 @@ export function createOutbox(host: WindowHost) {
     return { target, timeoutMs };
   }
 
-  type ReceiveParams = { args: string[]; messages: WaitMessages; usageError: (message: string) => never; isTargetName: (name: string | undefined) => name is string; onTaken?: (instruction: string) => void };
+  type ReceiveParams = { args: string[]; messages: WaitMessages; usageError: (message: string) => never; isTargetName: (name: string | undefined) => name is string; onTaken?: (instruction: string) => void; transform?: (instruction: string) => string };
 
   // `wait --target <name> [--timeout <sec>]`. Prints on stdout the instruction JSON, or, when several were queued, a JSON
   // array of all of them, oldest first: an agent that came back late gets everything it missed at once.
   // Exit codes: 0 = got some / 1 = the window is not open / 2 = --timeout passed / 3 = the window was closed
-  // onTaken runs with each instruction JSON right after it is printed (reportboard notes there that the AI got it)
+  // transform turns each instruction into what is printed (reportboard upgrades sends left by an older version).
+  // onTaken runs with each printed instruction JSON right after it is printed (reportboard notes there that the AI got it)
   async function wait(params: ReceiveParams): Promise<number> {
     const { target, timeoutMs } = parseArgs(params.args, params.messages, params.usageError, params.isTargetName);
     const onTaken = params.onTaken ?? (() => {});
     writeFileSync(waitStartedPath(target), String(Date.now()));
     // Print first: if onTaken stalls (a lock) and the process is killed, the instructions have already reached the AI
-    const handOver = (instructions: string[]) => {
+    const handOver = (taken: string[]) => {
+      const instructions = taken.map(params.transform ?? ((i) => i));
       process.stdout.write(instructions.length === 1 ? instructions[0] : JSON.stringify(instructions.map((i) => JSON.parse(i)), null, 2) + "\n");
       for (const instruction of instructions) onTaken(instruction);
     };
@@ -178,7 +180,8 @@ export function createOutbox(host: WindowHost) {
   async function watch(params: ReceiveParams): Promise<number> {
     const { target, timeoutMs } = parseArgs(params.args, params.messages, params.usageError, params.isTargetName);
     const onTaken = params.onTaken ?? (() => {});
-    const handOver = (instructions: string[]) => {
+    const handOver = (taken: string[]) => {
+      const instructions = taken.map(params.transform ?? ((i) => i));
       for (const instruction of instructions) {
         process.stdout.write(JSON.stringify(JSON.parse(instruction)) + "\n");
         onTaken(instruction);

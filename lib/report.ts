@@ -18,10 +18,7 @@ import { pathToFileURL } from "node:url";
 import { indexReport, type ReportIndex } from "./reportText.ts";
 
 export type Heading = { id: string; text: string };
-// The places a conversation with the AI can be started (lib/threads.ts): h2 and h3, and the rows of a ledger. A row
-// carries the heading it is under (level 0 and "" before the first one) and its own name
-export type ReportSection = { id: string; level: number; text: string; occurrence: number; row?: { name: string; occurrence: number } };
-export type RenderedReport = { title: string | null; html: string; headings: Heading[]; sections: ReportSection[]; index: ReportIndex };
+export type RenderedReport = { title: string | null; html: string; headings: Heading[]; index: ReportIndex };
 
 // "A. カメラ本人認証 (`identity-verification.md`) — 4.5 人日 (…)。AWS の用意 …"
 const LEDGER_ITEM = /^(?<name>[^\n]{1,120}?)\s+[—–]\s+(?<num>\d+(?:[.,]\d+)*)\s*(?<unit>[^\s\d。、．，,.()（）:：]{0,6})(?<rest>[\s\S]*)$/;
@@ -32,7 +29,8 @@ const QUANTITY = /\d+(?:[.,]\d+)*\s?(?:人日|人月|時間|週間|件|万円|�
 
 export function renderReport(markdown: string, options: { baseDir: string }): RenderedReport {
   const headings: Heading[] = [];
-  const sections: ReportSection[] = [];
+  // h2, h3 and breakdown rows are numbered in one sequence, for their ids
+  let places = 0;
   let title: string | null = null;
   let inLedger = false;
   const marked = new Marked({ gfm: true });
@@ -49,9 +47,7 @@ export function renderReport(markdown: string, options: { baseDir: string }): Re
           return `<h1 class="report-title"${src}>${inner}</h1>\n`;
         }
         if (depth === 2 || depth === 3) {
-          const id = `section-${sections.length + 1}`;
-          const occurrence = sections.filter((s) => s.row === undefined && s.level === depth && s.text === text).length;
-          sections.push({ id, level: depth, text, occurrence });
+          const id = `section-${++places}`;
           if (depth === 2) headings.push({ id, text });
           return `<h${depth} id="${id}" class="section-heading"${src}>${inner}</h${depth}>\n`;
         }
@@ -79,15 +75,12 @@ export function renderReport(markdown: string, options: { baseDir: string }): Re
         const ledger = inLedger ? null : ledgerOf(token);
         if (ledger === null) return false;
         const max = Math.max(...ledger.map((row) => row.value));
-        const under = sections.findLast((s) => s.row === undefined) ?? { level: 0, text: "", occurrence: 0 };
         const rows = ledger
           .map((row) => {
             const ratio = max > 0 ? row.value / max : 0;
             const name = this.parser.parseInline(Lexer.lexInline(row.name));
-            const id = `row-${sections.length + 1}`;
+            const id = `row-${++places}`;
             const rowName = plainText(name);
-            const rowOccurrence = sections.filter((s) => s.row?.name === rowName && s.level === under.level && s.text === under.text && s.occurrence === under.occurrence).length;
-            sections.push({ id, level: under.level, text: under.text, occurrence: under.occurrence, row: { name: rowName, occurrence: rowOccurrence } });
             const rest = row.rest.trim();
             inLedger = true;
             const lead = rest === "" ? "" : this.parser.parseInline(Lexer.lexInline(rest));
@@ -173,7 +166,7 @@ export function renderReport(markdown: string, options: { baseDir: string }): Re
   const tokens = marked.lexer(markdown);
   annotateLines(tokens, 1);
   const index = indexReport(emphasizeQuantities(marked.parser(tokens)));
-  return { title, html: index.html, headings, sections, index };
+  return { title, html: index.html, headings, index };
 }
 
 // The Markdown lines of each block token, written onto the token before rendering. The raw text of the top-level tokens
