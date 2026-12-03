@@ -437,15 +437,15 @@ describe("the change marks stay until the user clears them", () => {
     jump.click();
     const at = () => page.document.getElementById("marks-at") as unknown as { hidden: boolean; textContent: string; previousElementSibling: Element | null };
     expect(at().textContent).toBe("1 of 2");
-    expect(at().previousElementSibling?.id).toBe("changes-jump");
+    expect(at().previousElementSibling?.id).toBe("marks-legend");
     jump.click();
     expect(at().textContent).toBe("2 of 2");
     expect(page.document.querySelector("#report .is-current")?.textContent).toBe("Beta changed.");
     // A version's entry starts from its first mark
     const chip = page.document.querySelector("#marks-legend .legend-chip") as unknown as HTMLButtonElement;
     chip.click();
-    expect(at().textContent).toBe("1 of 2");
-    expect(at().previousElementSibling).toBe(chip as unknown as Element);
+    expect(at().textContent).toBe("1 of 2 in version 1");
+    expect(at().previousElementSibling?.id).toBe("marks-legend");
     expect(chip.classList.contains("is-current")).toBe(true);
     expect(page.document.getElementById("changes-jump")?.classList.contains("is-current")).toBe(false);
   });
@@ -456,16 +456,19 @@ describe("the change marks stay until the user clears them", () => {
     await until(() => marks(page).length === 1, "version 1");
     rewrite(page.path, C);
     await until(() => marks(page).length === 2, "version 2");
-    const undo = page.document.getElementById("mark-undo") as unknown as HTMLButtonElement & { hidden: boolean };
-    expect(undo.hidden).toBe(true);
-    (page.document.querySelector("#report .is-changed .mark-read") as unknown as HTMLButtonElement).click();
+    const unread = () => page.document.querySelector("#report .mark-unread") as unknown as HTMLButtonElement | null;
+    expect(unread()).toBeNull();
+    const first = page.document.querySelector("#report .is-changed") as unknown as HTMLElement;
+    (first.querySelector(".mark-read") as unknown as HTMLButtonElement).click();
     await until(() => marks(page).length === 1, "the read mark to go");
-    expect(undo.hidden).toBe(false);
-    expect(undo.textContent).toBe("Undo");
-    undo.click();
+    // "Undo" stands where "Read" was, and adds no text to the block
+    expect(unread()?.closest("[data-b]")).toBe(first);
+    expect(unread()?.getAttribute("aria-label")).toBe("Undo");
+    expect(first.textContent).toBe("Alpha changed.");
+    unread()!.click();
     await until(() => marks(page).length === 2, "the mark to come back");
     expect(marks(page)).toEqual(["2:1", "1:0"]);
-    expect(undo.hidden).toBe(true);
+    expect(unread()).toBeNull();
     // Back for good: another window sees it too
     const other = await openPage(C, { same: { path: page.path, home: page.home } });
     expect(marks(other)).toEqual(["2:1", "1:0"]);
