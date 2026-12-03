@@ -111,7 +111,8 @@
   }
   @media (prefers-color-scheme: dark) { .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before { color: #10131a; } }
   /* "Read" at the top right of a marked block, in room kept free for it so it never covers the text */
-  .report :is(.is-changed, .has-undo):not(tr), .report table:has(tr.is-changed, tr.has-undo) :is(td, th):last-child { padding-right: 5.5em; }
+  /* A table keeps the room until the report is shown again, so its numbers do not move when its last mark is read */
+  .report :is(.is-changed, .has-undo):not(tr), .report table.keeps-mark-room :is(td, th):last-child { padding-right: 6em; }
   .report :is(tr.is-changed, tr.has-undo) > td:last-child, .report .has-undo:not(tr) { position: relative; }
   /* "Undo" stands where "Read" was, after the mark and its colour are gone */
   .report .mark-unread { --v: var(--accent); }
@@ -1759,6 +1760,7 @@ function setMarks(next) {
     // The number is drawn by CSS from data-v, so it is not in the report's text. A row draws it in its first cell
     const cell = el.tagName === "TR" ? el.cells[0] : null;
     if (cell) cell.dataset.v = String(v);
+    el.closest("table")?.classList.add("keeps-mark-room");
     // "Read": its label is drawn by CSS from aria-label, so the button adds no text to the block
     const read = document.createElement("button");
     read.type = "button";

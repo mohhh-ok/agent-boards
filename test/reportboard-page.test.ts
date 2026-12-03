@@ -450,6 +450,18 @@ describe("the change marks stay until the user clears them", () => {
     expect(page.document.getElementById("changes-jump")?.classList.contains("is-current")).toBe(false);
   });
 
+  test("a table keeps the room for Read after its last mark is read, so its numbers do not move", async () => {
+    const T = "# R\n\n| Item | Days |\n| --- | --- |\n| Build | 30 |\n| Total | 38 |\n";
+    const page = await openPage(T);
+    rewrite(page.path, T.replace("38", "41"));
+    await until(() => marks(page).length === 1, "the row's mark");
+    const table = page.document.querySelector("#report table") as unknown as HTMLElement;
+    expect(table.classList.contains("keeps-mark-room")).toBe(true);
+    (page.document.querySelector("#report .is-changed .mark-read") as unknown as HTMLButtonElement).click();
+    await until(() => marks(page).length === 0, "the mark to go");
+    expect(table.classList.contains("keeps-mark-room")).toBe(true);
+  });
+
   test("Undo after Read brings the mark back, in its version", async () => {
     const page = await openPage(A);
     rewrite(page.path, B);
