@@ -8,12 +8,10 @@ const ROOT = resolve(import.meta.dir, "..");
 
 const read = (path: string) => readFileSync(resolve(ROOT, path), "utf8");
 
-// The files only the page uses are in the directory named after it (reportboard.html: reportboard/)
 const ownDir = (page: string) => `${page.replace(/\.html$/, "")}/`;
 
 const SCRIPT = /<script src="([^"]+)"><\/script>(\n?)/g;
 
-// The page's own scripts (reportboard/…), in the order the page loads them
 export function ownScripts(page: string): string[] {
   return [...read(page).matchAll(SCRIPT)].map(([, src]) => src).filter((src) => src.startsWith(ownDir(page)));
 }
