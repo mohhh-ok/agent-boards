@@ -19,6 +19,15 @@ export function sameStamp(a: DiskStamp, b: DiskStamp): boolean {
   return a?.mtimeMs === b?.mtimeMs && a?.size === b?.size;
 }
 
+export function mtimeOf(path: string): number | null {
+  try {
+    return statSync(path).mtimeMs;
+  } catch (error) {
+    if (isErrorCode(error, "ENOENT")) return null;
+    throw error;
+  }
+}
+
 export function isErrorCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }

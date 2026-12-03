@@ -7,10 +7,10 @@
 //
 // Each command keeps its own state directory (/tmp/<command>-<uid>/), so commands never see each other's windows.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Lang } from "./lang.ts";
-import { isErrorCode } from "./files.ts";
+import { isErrorCode, mtimeOf } from "./files.ts";
 import { releaseLock, tryLock } from "./lock.ts";
 
 export const READY_TIMEOUT_MS = 20_000;
@@ -102,12 +102,9 @@ export function createWindowHost(options: WindowHostOptions) {
     for (const dir of [boardsDir, acksDir]) {
       for (const file of readdirSync(dir)) {
         const path = join(dir, file);
-        try {
-          if (statSync(path).mtimeMs < deadline) rmSync(path, { force: true });
-        } catch (error) {
-          // The file's own reader took it while we were sweeping
-          if (!isErrorCode(error, "ENOENT")) throw error;
-        }
+        // null when the file's own reader took it while we were sweeping
+        const mtime = mtimeOf(path);
+        if (mtime !== null && mtime < deadline) rmSync(path, { force: true });
       }
     }
   }

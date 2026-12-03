@@ -1,9 +1,9 @@
 // A lock between processes: a directory made with mkdir (atomic), holding the owner's token. How long to wait and how
 // to sleep between tries are the caller's
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { isErrorCode } from "./files.ts";
+import { isErrorCode, mtimeOf } from "./files.ts";
 
 const ownerFile = (lock: string) => join(lock, "owner");
 
@@ -13,15 +13,6 @@ function ownerOf(lock: string): string {
   } catch (error) {
     // Made but its owner not written yet, or the owner was killed in between
     if (isErrorCode(error, "ENOENT")) return "";
-    throw error;
-  }
-}
-
-function mtimeOf(path: string): number | null {
-  try {
-    return statSync(path).mtimeMs;
-  } catch (error) {
-    if (isErrorCode(error, "ENOENT")) return null;
     throw error;
   }
 }
