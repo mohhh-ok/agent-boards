@@ -9,6 +9,7 @@
     "reportboard": "./reportboard.ts"
   },
   "scripts": {
+    "prepare": "sh scripts/install-hooks.sh",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
@@ -23,6 +24,7 @@
     "webview-bun": "^2.4.0"
   },
   "devDependencies": {
+    "@evilmartians/lefthook": "^2.2.4",
     "@types/bun": "latest",
     "happy-dom": "^20.14.6",
     "typescript": "^5.9.0"

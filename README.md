@@ -27,6 +27,7 @@ This installs all three commands. The skills in `skills/<command>/SKILL.md` tell
 - How the repository is split and what is shared: [docs/design.md](docs/design.md)
 - Changing each window: [docs/moodboard-development.md](docs/moodboard-development.md), [docs/textboard-development.md](docs/textboard-development.md), [docs/reportboard-development.md](docs/reportboard-development.md)
 - Tests: `bun test`
+- Secret scanning: [gitleaks](https://github.com/gitleaks/gitleaks) checks the staged changes before each commit (a [lefthook](https://github.com/evilmartians/lefthook) pre-commit hook, set up by `bun install` in a clone) and the whole history on every push and pull request (`.github/workflows/gitleaks.yml`). Install gitleaks with `brew install gitleaks`; without it the hook stops the commit. A finding you have checked is not a real secret goes into `.gitleaksignore` by its fingerprint.
 
 ## License
 
