@@ -379,8 +379,12 @@ describe("sending to the AI", () => {
     select(page, "#report p", "two parts");
     await addComment(page, "Kept");
     expect(cards(page)).toEqual(["Kept"]);
-    expect((page.document.getElementById("send-open") as unknown as HTMLButtonElement).disabled).toBe(true);
-    expect(page.document.getElementById("comments-hint")?.textContent).toContain("named window (--target)");
+    expect(page.document.getElementById("comments-hint")?.textContent).toContain("not connected to the AI");
+    // The button opens the form, which says why and cannot send
+    (page.document.getElementById("send-open") as unknown as HTMLElement).click();
+    expect((page.document.getElementById("send-panel") as unknown as { hidden: boolean }).hidden).toBe(false);
+    expect(page.document.getElementById("send-summary")?.textContent).toContain("not connected to the AI");
+    expect((page.document.getElementById("send-do") as unknown as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

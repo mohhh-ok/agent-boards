@@ -265,18 +265,25 @@
   .topbar [hidden] { display: none; }
   .topbar .lost-jump { color: var(--warn); }
   .topbar .reset-button { color: var(--sub); }
+  /* Wraps as one group, to the right, when the bar does not fit on one line */
+  .bar-actions { display: flex; align-items: baseline; gap: 12px; margin-left: auto; min-width: 0; }
   .topbar .delivery { color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 32em; }
   .topbar .delivery.is-warn { color: var(--warn); font-weight: 600; }
   .topbar .delivery.is-done { color: var(--accent); }
   .comments-toggle { display: none; }
-  @media (max-width: 999px) { .comments-toggle:not([hidden]) { display: inline; } }
+  @media (max-width: 999px) {
+    .comments-toggle:not([hidden]) { display: inline; }
+    /* The folder gives way first, so the bar keeps to one line as long as it can */
+    .topbar .dir { display: none; }
+    .topbar .file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
   .send-open {
     font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5;
     color: #fff; background: var(--accent);
     border: 0; border-radius: 4px; padding: 1px 12px; cursor: pointer; white-space: nowrap;
   }
   @media (prefers-color-scheme: dark) { .send-open { color: #10131a; } }
-  .send-open:disabled { opacity: 0.45; cursor: default; }
+  .send-open:disabled, .send-open.is-unavailable { opacity: 0.55; }
   /* The send form hangs under the bar over the report, the same wherever the page is scrolled */
   .send-panel {
     position: absolute; top: 100%; right: 0; width: min(520px, 100vw);
@@ -319,6 +326,8 @@
   }
   .notice:not([hidden]) ~ .notice { margin-top: 0; }
   .notice[hidden] { display: none; }
+  /* A next step, not a fault */
+  .notice.is-info { background: var(--page); color: var(--text); }
 
   /* ---- comments ---- */
   /* What a comment is on: a yellow ground and an underline, unlike the blue tint of a changed block, so both show
@@ -343,6 +352,8 @@
   .comments-close { display: none; }
   .comments-hint { font-size: 13px; color: var(--sub); line-height: 1.6; margin: 0 0 8px; }
   .comments-hint:empty { display: none; }
+  .comments-lost { display: block; text-align: left; font-size: 13px; line-height: 1.6; color: var(--warn); margin: 0 0 8px; }
+  .comments-lost[hidden] { display: none; }
   .comment-cards { position: relative; }
   .comment-card {
     position: absolute; left: 0; right: 0;
@@ -362,7 +373,7 @@
   .comment-quote:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
   .comment-quote::before { content: "“"; }
   .comment-quote::after { content: "”"; }
-  .comment-original { font-size: 12px; line-height: 1.5; color: var(--warn); margin: 0 0 4px; }
+  .comment-original { font-size: 12px; line-height: 1.5; color: var(--sub); margin: 0 0 4px; }
   .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; cursor: text; border-radius: 3px; }
   .comment-body:hover { background: var(--hover); }
   .comment-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--sub); }
@@ -410,9 +421,11 @@
   <button type="button" class="text-button changes-jump" id="changes-jump" hidden></button>
   <span class="status" id="status"></span>
   <button type="button" class="text-button reset-button" id="reset" data-i18n="resetMarks" hidden></button>
-  <span class="delivery" id="delivery" aria-live="polite"></span>
-  <button type="button" class="text-button comments-toggle" id="comments-toggle" aria-controls="comments"></button>
-  <button type="button" class="send-open" id="send-open" data-i18n="sendToAi" aria-expanded="false" aria-controls="send-panel"></button>
+  <span class="bar-actions">
+    <span class="delivery" id="delivery" aria-live="polite"></span>
+    <button type="button" class="text-button comments-toggle" id="comments-toggle" aria-controls="comments"></button>
+    <button type="button" class="send-open" id="send-open" data-i18n="sendToAi" aria-expanded="false" aria-controls="send-panel"></button>
+  </span>
   <form class="send-panel" id="send-panel" hidden>
     <label for="send-note" data-i18n="noteLabel"></label>
     <textarea id="send-note" rows="2"></textarea>
@@ -425,7 +438,7 @@
     </div>
   </form>
   <p class="notice" id="comments-error" role="alert" hidden></p>
-  <p class="notice" id="delivery-notice" aria-live="polite" hidden></p>
+  <p class="notice is-info" id="delivery-notice" aria-live="polite" hidden></p>
 </header>
 <div class="shell">
   <nav class="toc" id="toc" hidden>
@@ -439,6 +452,7 @@
       <button type="button" class="text-button comments-close" id="comments-close" data-i18n="close"></button>
     </div>
     <p class="comments-hint" id="comments-hint"></p>
+    <button type="button" class="text-button comments-lost" id="comments-lost" hidden></button>
     <div class="comment-cards" id="comment-cards"></div>
   </aside>
 </div>
@@ -453,7 +467,7 @@ const STRINGS = {
     contents: "目次",
     reloaded: (time) => `${time} に更新を読み直しました`,
     changes: (n) => `変わった所 ${n} か所 — 見る`,
-    openedAt: (time) => `${time} 更新のファイル`,
+    openedAt: (time) => `レポートの最終更新 ${time}`,
     missing: "ファイルが見つかりません（移動か削除されました）。最後に読んだ内容を表示しています",
     renderFailed: (e) => `書き換わった内容を表示できませんでした。読み直しを続けます: ${e}`,
     resetMarks: "変わった所の印を消す",
@@ -469,7 +483,9 @@ const STRINGS = {
     commentsTitle: (n) => (n === 0 ? "コメント" : `コメント（${n}）`),
     commentsToggle: (n) => `コメント ${n}`,
     hintEmpty: "本文の文を選ぶと、コメントを付けられます。書いたコメントは「AI に送る」でまとめて AI に届きます",
-    hintUnnamed: "この窓には名前が無いので、AI には送れません。名前付きの窓（--target）で開くと送れます",
+    hintShort: "本文の文を選ぶとコメントを付けられます。付け終えたら上の「AI に送る」",
+    hintUnnamed: "この窓は AI とつながっていないので、AI には送れません。コメントは保存されます。送るには、AI に「このレポートを、コメントを送れる窓で開き直して」と頼んでください",
+    lostInColumn: (n) => `ほかに場所を失ったコメントが ${n} 件、本文の先頭にあります — 見る`,
     commentPlaceholder: "コメントを書く。Enter で保存、Shift+Enter で改行",
     commentHelp: "Enter で保存 ・ Esc でやめる",
     save: "保存",
@@ -491,13 +507,19 @@ const STRINGS = {
     notePlaceholder: "例: コメントの所を直して。全体を短く",
     send: "送る",
     sending: "送っています…",
-    sendSummary: (n, fresh) => (n === 0 ? "コメントはありません。一言だけを送ります" : `コメント ${n} 件を送ります${fresh < n ? `（まだ送っていない物 ${fresh} 件）` : ""}`),
+    sendSummary: (n, fresh) =>
+      n === 0 ? "コメントはありません。一言だけを送ります"
+      : fresh === n ? `コメント ${n} 件を送ります`
+      : fresh === 0 ? `前に送ったコメント ${n} 件を、もう一度送ります`
+      : `新しいコメント ${fresh} 件を送ります。前に送った ${n - fresh} 件も一緒に届き、AI はどれが新しいか分かります`,
+    sendToAiFresh: (n) => `AI に送る（新しい ${n}）`,
     nothingToSend: "コメントも一言も無いので、送る物がありません",
-    unnamedSend: "名前付きの窓（--target）で開くと送れます",
-    waiting: "AI は受け取り待ちです。送るとすぐ届きます",
-    notWaiting: "AI は今、受け取り待ちではありません。送った物は残り、AI が受け取りを始めると届きます",
+    unnamedSend: "この窓は AI とつながっていないので送れません。AI に「このレポートを、コメントを送れる窓で開き直して」と頼んでください",
+    waiting: "AI は受け取れる状態です。送るとすぐ届きます。答えは AI とのチャットに出ます",
+    notWaiting: "AI はいま窓を見ていません。送ったコメントは残り、AI が見に来たときに届きます",
     sentWaiting: (time) => `AI に送りました ${time}`,
-    sentNotWaiting: "AI は受け取り待ちではありません（送った物は残っています）。AI との会話で「reportboard を見て」と伝えると届きます",
+    answerInChat: "AI に送りました。答えと、レポートのどこを直したかは、AI とのチャットに出ます",
+    sentNotWaiting: "送ったコメントは、AI がまだ見ていません。AI とのチャットで「レポートのコメントを見て」と伝えてください",
     received: (time) => `AI が受け取りました ${time}`,
     sendFailed: (e) => `送れませんでした: ${e}`,
     sentButNotMarked: "送りましたが、コメントに送った印を付けられませんでした",
@@ -509,7 +531,7 @@ const STRINGS = {
     contents: "Contents",
     reloaded: (time) => `Reloaded the changes at ${time}`,
     changes: (n) => `${n} change${n === 1 ? "" : "s"} — show`,
-    openedAt: (time) => `File updated ${time}`,
+    openedAt: (time) => `Report last changed ${time}`,
     missing: "The file is gone (moved or deleted). Showing what was last read",
     renderFailed: (e) => `Could not show the new version; still trying: ${e}`,
     resetMarks: "Clear the change marks",
@@ -525,7 +547,9 @@ const STRINGS = {
     commentsTitle: (n) => (n === 0 ? "Comments" : `Comments (${n})`),
     commentsToggle: (n) => `Comments ${n}`,
     hintEmpty: "Select text in the report to comment on it. \"Send to AI\" sends all your comments to the AI at once",
-    hintUnnamed: "This window has no name, so it cannot send to the AI. Open the report in a named window (--target) to send",
+    hintShort: "Select text in the report to comment. When you are done, \"Send to AI\" at the top",
+    hintUnnamed: "This window is not connected to the AI, so it cannot send. Your comments are saved. To send them, ask the AI to \"open this report again in a window I can send comments from\"",
+    lostInColumn: (n) => `${n} more comment${n === 1 ? "" : "s"} lost ${n === 1 ? "its" : "their"} place, at the top of the report — show`,
     commentPlaceholder: "Write a comment. Enter to save, Shift+Enter for a new line",
     commentHelp: "Enter to save · Esc to cancel",
     save: "Save",
@@ -547,13 +571,21 @@ const STRINGS = {
     notePlaceholder: "e.g. Fix what I commented on. Make it shorter",
     send: "Send",
     sending: "Sending…",
-    sendSummary: (n, fresh) => (n === 0 ? "No comments. Only the note is sent" : `Sends ${n} comment${n === 1 ? "" : "s"}${fresh < n ? ` (${fresh} not sent before)` : ""}`),
+    sendSummary: (n, fresh) => {
+      const s = (k) => (k === 1 ? "" : "s");
+      if (n === 0) return "No comments. Only the note is sent";
+      if (fresh === n) return `Sends ${n} comment${s(n)}`;
+      if (fresh === 0) return `Sends again the ${n} comment${s(n)} you sent before`;
+      return `Sends ${fresh} new comment${s(fresh)}. The ${n - fresh} sent before go too, and the AI can tell which are new`;
+    },
+    sendToAiFresh: (n) => `Send to AI (${n} new)`,
     nothingToSend: "There is nothing to send: no comments and no note",
-    unnamedSend: "Open the report in a named window (--target) to send",
-    waiting: "The AI is waiting. What you send reaches it right away",
-    notWaiting: "The AI is not waiting right now. What you send is kept and reaches it when it starts receiving",
+    unnamedSend: "This window is not connected to the AI, so it cannot send. Ask the AI to \"open this report again in a window I can send comments from\"",
+    waiting: "The AI is ready. What you send reaches it right away. Its answer comes in your chat with the AI",
+    notWaiting: "The AI is not looking at the window now. What you send is kept and reaches it when it looks",
     sentWaiting: (time) => `Sent to the AI at ${time}`,
-    sentNotWaiting: "The AI is not waiting (what you sent is kept). Tell the AI \"check reportboard\" in your conversation to deliver it",
+    answerInChat: "Sent to the AI. Its answer, and what it changed in the report, come in your chat with the AI",
+    sentNotWaiting: "The AI has not looked at what you sent yet. Tell it \"check the report's comments\" in your chat",
     received: (time) => `The AI took it at ${time}`,
     sendFailed: (e) => `Could not send: ${e}`,
     sentButNotMarked: "Sent, but the comments could not be marked as sent",
@@ -906,7 +938,11 @@ function renderCards() {
   const lost = comments.filter((c) => c.lost);
   $commentsTitle.textContent = T.commentsTitle(comments.length);
   $commentsToggle.textContent = T.commentsToggle(comments.length);
-  $commentsHint.textContent = target === null ? T.hintUnnamed : comments.length === 0 && draft === null ? T.hintEmpty : "";
+  $commentsHint.textContent = target === null ? T.hintUnnamed : comments.length === 0 && draft === null ? T.hintEmpty : T.hintShort;
+  // The title counts every comment; the lost ones are in a box at the top of the report, not in this column
+  const $columnLost = document.getElementById("comments-lost");
+  $columnLost.hidden = lost.length === 0;
+  $columnLost.textContent = lost.length === 0 ? "" : T.lostInColumn(lost.length);
   const focused = document.activeElement;
   const refocus = focused?.closest?.(".comment-card")?.dataset.key ?? null;
   const caret = focused?.tagName === "TEXTAREA" ? [focused.selectionStart, focused.selectionEnd] : null;
@@ -1269,7 +1305,12 @@ function layoutCards() {
   $cards.style.height = `${bottom}px`;
 }
 
-$lostJump.addEventListener("click", () => document.getElementById("lost-comments")?.scrollIntoView({ block: "start" }));
+const showLost = () => {
+  if (narrow.matches) $comments.classList.remove("is-open");
+  document.getElementById("lost-comments")?.scrollIntoView({ block: "start" });
+};
+$lostJump.addEventListener("click", showLost);
+document.getElementById("comments-lost").addEventListener("click", showLost);
 $commentsToggle.addEventListener("click", () => $comments.classList.toggle("is-open"));
 document.getElementById("comments-close").addEventListener("click", () => $comments.classList.remove("is-open"));
 
@@ -1304,7 +1345,9 @@ function placeStartButton() {
   const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
   const last = rects[rects.length - 1] ?? range.getBoundingClientRect();
   $start.hidden = false;
-  const left = Math.min(last.right + window.scrollX + 6, window.scrollX + document.documentElement.clientWidth - $start.offsetWidth - 8);
+  // Kept inside the report, so it does not cover the comments beside it
+  const right = Math.min($report.getBoundingClientRect().right, document.documentElement.clientWidth - 8);
+  const left = Math.min(last.right + window.scrollX + 6, window.scrollX + right - $start.offsetWidth);
   $start.style.left = `${Math.max(8, left)}px`;
   $start.style.top = `${last.bottom + window.scrollY + 6}px`;
 }
@@ -1336,17 +1379,25 @@ const $delivery = document.getElementById("delivery");
 $sendNote.placeholder = T.notePlaceholder;
 
 function updateSendPanel() {
-  $sendOpen.disabled = target === null;
-  $sendOpen.title = target === null ? T.unnamedSend : "";
   const fresh = comments.filter((c) => !c.sentAt).length + (draft !== null && draft.text.trim() !== "" ? 1 : 0);
   const count = comments.length + (draft !== null && draft.text.trim() !== "" ? 1 : 0);
-  $sendSummary.textContent = T.sendSummary(count, fresh);
+  // After a send, what is new since is counted on the button, so a comment added later is not taken as sent
+  $sendOpen.textContent = target !== null && delivery !== null && fresh > 0 ? T.sendToAiFresh(fresh) : T.sendToAi;
+  // An unnamed window opens the form too, to say there why it cannot send
+  $sendOpen.classList.toggle("is-unavailable", target === null);
+  $sendNote.disabled = target === null;
+  $sendDo.disabled = target === null;
+  $sendSummary.textContent = target === null ? T.unnamedSend : T.sendSummary(count, fresh);
+  $sendWaiting.hidden = target === null;
   $sendWaiting.textContent = aiWaiting ? T.waiting : T.notWaiting;
-  $sendWaiting.classList.toggle("is-warn", !aiWaiting);
 }
 
 // The last send of this window: when it was sent and when the AI took it, in the bar. While it is not taken and the
-// AI is not waiting, a row under the bar says how to get it to the AI
+// AI is not waiting, a row under the bar says how to get it to the AI; right after a send from this page, it says
+// where the answer comes
+const ANSWER_HINT_MS = 20_000;
+let sentHereAt = 0;
+let answerHintTimer = null;
 function updateDelivery() {
   updateSendPanel();
   const $notice = document.getElementById("delivery-notice");
@@ -1358,19 +1409,19 @@ function updateDelivery() {
   const received = Boolean(delivery.receivedAt);
   $delivery.textContent = received ? T.received(timeOf(Date.parse(delivery.receivedAt))) : T.sentWaiting(timeOf(Date.parse(delivery.at)));
   $delivery.className = received ? "delivery is-done" : "delivery";
-  $notice.hidden = received || aiWaiting;
-  $notice.textContent = T.sentNotWaiting;
+  const stuck = !received && !aiWaiting;
+  const justSent = Date.now() - sentHereAt < ANSWER_HINT_MS;
+  $notice.hidden = !stuck && !justSent;
+  $notice.textContent = stuck ? T.sentNotWaiting : T.answerInChat;
 }
 
 function openSendPanel() {
-  if (target === null) return;
   $sendError.textContent = "";
-  $sendDo.disabled = false;
   $sendDo.textContent = T.send;
   updateSendPanel();
   $sendPanel.hidden = false;
   $sendOpen.setAttribute("aria-expanded", "true");
-  $sendNote.focus();
+  (target === null ? document.getElementById("send-cancel") : $sendNote).focus();
 }
 
 function closeSendPanel() {
@@ -1411,6 +1462,9 @@ $sendPanel.addEventListener("submit", async (event) => {
     $sendNote.value = "";
     aiWaiting = result.waiting;
     shownCommentsVersion = result.commentsVersion;
+    sentHereAt = Date.now();
+    clearTimeout(answerHintTimer);
+    answerHintTimer = setTimeout(updateDelivery, ANSWER_HINT_MS + 50);
     setComments(result);
     closeSendPanel();
     if (result.markError) flashStatus(T.sentButNotMarked);

@@ -47,11 +47,11 @@ Select any text in the report — a heading, a sentence, a table cell, a breakdo
 
 In a window 1000 px wide or more, comments are in a column to the right of the report. In a narrower window, "Comments N" in the top bar opens them as a list from the right.
 
-When you are done, press "Send to AI" in the top bar. A small panel opens with a box for a note to the AI about the whole report (it can stay empty), how many comments go, and whether the AI is waiting. Enter sends. Every comment in the report goes each time, including ones sent before; each sent comment shows "Sent 14:02", and changing its text clears that mark. The top bar then says "Sent to the AI at 14:02", and "The AI took it at 14:03" once the agent has it. If the AI was not waiting, a line under the top bar says so: what you sent is kept, and telling the AI "check reportboard" in your conversation delivers it.
+When you are done, press "Send to AI" in the top bar. A small panel opens with a box for a note to the AI about the whole report (it can stay empty), how many comments go, and whether the AI is waiting. Enter sends. Every comment in the report goes each time, including ones sent before (the panel says how many are new, and the agent can tell them apart); each sent comment shows "Sent 14:02", and changing its text clears that mark. Comments added after a send are counted on the button ("Send to AI (1 new)"). The top bar then says "Sent to the AI at 14:02", and "The AI took it at 14:03" once the agent has it. Right after a send, a line under the top bar says that the answer comes in your chat with the AI. If the AI was not looking at the window, that line stays and says so: what you sent is kept, and telling the AI "check the report's comments" in your chat delivers it.
 
 The window has no place for the AI's answers. The agent edits the Markdown when your comments ask for changes (the window reloads it) and answers and says what it changed in your conversation with it. Comments stay until you delete them; the agent does not delete them.
 
-An unnamed window (opened without `--target`) can hold comments, but cannot send them: "Send to AI" is disabled. Open the report in a named window to send.
+An unnamed window (opened without `--target`) can hold comments, but cannot send them: "Send to AI" opens the panel with the reason and no way to send. Ask the AI to open the report again in a named window; the comments are the same there.
 
 On the agent's side:
 

@@ -20,7 +20,9 @@ Open it with the `reportboard` command (a WKWebView window via bun + webview-bun
 7. Do not delete the user's comments; the user deletes them. They stay in the window, and every later send carries them again: `sentBefore: true` marks the ones you already got
 8. With wait, go back to 3 and run it again; watch keeps running
 
-When nothing is receiving, the window tells the user to say "reportboard を見て" / "check reportboard" in the conversation. When they do, start `watch` (or run `wait`): what was sent meanwhile is handed over at once.
+When nothing is receiving, the window tells the user to say "レポートのコメントを見て" / "check the report's comments" in the conversation. When they do (or say "reportboard を見て" / "check reportboard"), start `watch` (or run `wait`): what was sent meanwhile is handed over at once.
+
+When the user asks you to "open this report again in a window I can send comments from" (「このレポートを、コメントを送れる窓で開き直して」), the window was opened without `--target`: open the same file with `--target`. The comments are the same there.
 
 `reportboard reply` no longer exists. If a note or an older instruction tells you to reply in the window, write in the conversation instead.
 
