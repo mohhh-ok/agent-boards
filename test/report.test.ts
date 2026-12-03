@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { renderReport } from "../lib/report.ts";
 
-const render = (md: string) => renderReport(md, { baseDir: "/base/dir" });
+// The attributes for comments (data-src and the like; test/reportText.test.ts) are left out, so these read as the layout
+const render = (md: string) => {
+  const r = renderReport(md, { baseDir: "/base/dir" });
+  return { ...r, html: r.html.replace(/ data-(?:src|o|row|col)="[^"]*"/g, "") };
+};
 
 describe("renderReport", () => {
   test("the first h1 is the title and h2s make the contents", () => {
@@ -20,8 +24,8 @@ describe("renderReport", () => {
     expect(r.html).toContain('<span class="ledger-num">4.5</span><span class="ledger-unit">人日</span>');
     expect(r.html).toContain('style="width:50.0%"');
     expect(r.html).toContain('style="width:100.0%"');
-    expect(r.html).toContain('<div class="ledger-name">A. Camera</div><div class="ledger-body">(revised)。Setup 0.5, tests 1</div>');
-    expect(r.html).toContain('<div class="ledger-name">B. Selfie</div><div class="ledger-body">Recording 1.5</div>');
+    expect(r.html).toContain('<div class="ledger-name">A. Camera</div><div class="ledger-body"><span class="ledger-lead">(revised)。Setup 0.5, tests 1</span></div>');
+    expect(r.html).toContain('<div class="ledger-name">B. Selfie</div><div class="ledger-body"><span class="ledger-lead">Recording 1.5</span></div>');
     expect(r.html).toContain('<li id="row-3" class="ledger-row is-short">');
   });
 
@@ -46,7 +50,7 @@ describe("renderReport", () => {
     expect(r.html).toContain('<ol class="ledger" data-max="9" data-unit="人日">');
     expect(r.html).toContain('<div class="ledger-name">A. Camera</div><div class="ledger-body"><ul>\n<li>Setup — <span class="qty">1 人日</span></li>');
     expect(r.html).toContain('<blockquote class="note"><p>Assumes the form</p>');
-    expect(r.html).toContain('<div class="ledger-body"><p>Lead</p><ul>\n<li>Recording 1.5</li>');
+    expect(r.html).toContain('<div class="ledger-body"><p><span class="ledger-lead">Lead</span></p><ul>\n<li>Recording 1.5</li>');
     expect(r.html.match(/class="ledger"/g)?.length).toBe(1);
   });
 
