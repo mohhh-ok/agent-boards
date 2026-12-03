@@ -1,8 +1,8 @@
 # reportboard
 
-A window for reading a report your AI wrote, and revising it with the AI section by section.
+A window for reading a report your AI wrote, commenting on it, and sending your comments to the AI.
 
-When your coding agent (Claude Code etc.) finishes a measurement, an investigation or an estimate, it writes the report in Markdown and opens it in reportboard. The window lays it out the same way every time, follows the file while the agent rewrites it, and lets you tell the agent how to change a section — or ask about it — right where you are reading.
+When your coding agent (Claude Code etc.) finishes a measurement, an investigation or an estimate, it writes the report in Markdown and opens it in reportboard. The window lays it out the same way every time and follows the file while the agent rewrites it. You select text and comment on it as you read; "Send to AI" hands all your comments to the agent at once. The comments are kept apart from the Markdown.
 
 ## Opening a report
 
@@ -10,7 +10,7 @@ When your coding agent (Claude Code etc.) finishes a measurement, an investigati
 reportboard --target <name> report.md
 ```
 
-- `--target` works as in moodboard: a window with the same name is reused and switched to the new file. Without `--target` a new unnamed window opens (it cannot talk to the AI; see below)
+- `--target` works as in moodboard: a window with the same name is reused and switched to the new file. Without `--target` a new unnamed window opens (you can comment in it, but not send to the AI; see below)
 - When the file changes on disk (rewritten whole, edited in place or appended to), the window reloads it within a second and keeps the scroll position. The top bar and the window title follow it, and the top bar says when it reloaded. If the new version cannot be shown, the top bar says why and the window keeps trying. Table rows, list items, paragraphs and headings that are new or different since the previous version get a mark (a bar on the left and a light tint) until the next reload, and the top bar shows "N changes — show", which moves to each in turn
 - `reportboard --close <name>` closes that window; `reportboard --list` lists the open named windows
 - Exit codes: 0 = shown / 1 = bad arguments or path / 2 = not shown in time / 3 = the window opened but could not read the report (the reason is printed)
@@ -41,66 +41,80 @@ The look is fixed by reportboard; the Markdown only says what is in the report. 
 - Raw HTML in the Markdown is shown as text, not run
 - Links to web pages open in the browser. Links to local files reveal the file in Finder; reportboard never opens or runs them
 
-## Revising a section with the AI
+## Commenting and sending to the AI
 
-In a named window, every `##` and `###` heading has an "Edit with AI" button. It opens a box under the heading: write how the section should change ("add a total row", "shorten this") or a question, and press Enter (Shift+Enter for a new line; the Enter that confirms Japanese or other IME input does not send). When you ask for a change, the agent edits the Markdown, the window reloads it, and the agent's reply in the same box says what it changed. A question gets an answer there. The box reads like a chat: what you sent on the right, the agent's replies on the left. You can keep going in the same box. A section that already has a conversation shows it when the report opens.
+Select any text in the report — a heading, a sentence, a table cell, a breakdown row or its open details, a note, code, or a stretch across several of them — and press "Comment" next to the selection (or `⌘⌥M`). Write the comment and press Enter (Shift+Enter for a new line; the Enter that confirms Japanese or other IME input does not save; Esc cancels). The text you selected is highlighted, and the comment sits beside it. Write as many as you like. Click a comment's text to change it, "Delete" to remove it. Clicking a highlight brings its comment forward; clicking the quote on a comment scrolls to its text (and opens the breakdown row it is in when the row is closed).
 
-Each row of a breakdown has its own "Edit with AI" too, under its details when the row is open (a row with short details still opens, to show the button). Its box spans the row, and pressing the button or typing in the box does not close the row. What you send there is about that item ("cut the tests to 0.5", "why is this 4.5?").
+In a window 1000 px wide or more, comments are in a column to the right of the report. In a narrower window, "Comments N" in the top bar opens them as a list from the right.
+
+When you are done, press "Send to AI" in the top bar. A small panel opens with a box for a note to the AI about the whole report (it can stay empty), how many comments go, and whether the AI is waiting. Enter sends. Every comment in the report goes each time, including ones sent before; each sent comment shows "Sent 14:02", and changing its text clears that mark. The top bar then says "Sent to the AI at 14:02", and "The AI took it at 14:03" once the agent has it. If the AI was not waiting, a line under the top bar says so: what you sent is kept, and telling the AI "check reportboard" in your conversation delivers it.
+
+The window has no place for the AI's answers. The agent edits the Markdown when your comments ask for changes (the window reloads it) and answers and says what it changed in your conversation with it. Comments stay until you delete them; the agent does not delete them.
+
+An unnamed window (opened without `--target`) can hold comments, but cannot send them: "Send to AI" is disabled. Open the report in a named window to send.
 
 On the agent's side:
 
 ```sh
-reportboard watch --target <name> [--timeout <seconds>]   # keeps running; one line of JSON per message (Claude Code: run it with Monitor)
-reportboard wait --target <name> [--timeout <seconds>]    # once: what is queued, or the next message (for agents without a monitor)
-reportboard reply --thread <id> [--done] --file <path>   # the answer is the text in the file. --done on the last reply
+reportboard watch --target <name> [--timeout <seconds>]   # keeps running; one line of JSON per send (Claude Code: run it with Monitor)
+reportboard wait --target <name> [--timeout <seconds>]    # once: what is queued, or the next send (for agents without a monitor)
 ```
 
-`watch` prints every message as one line of JSON as it comes, starting with the ones already queued, and runs until the window is closed (rc 3). `wait` prints what you sent as JSON and exits; when several messages were queued it prints all of them as a JSON array, oldest first. One message:
+`watch` prints every send as one line of JSON as it comes, starting with the ones already queued, and runs until the window is closed (rc 3). `wait` prints what was sent as JSON and exits; when several sends were queued it prints all of them as a JSON array, oldest first. One send:
 
 ```json
 {
   "id": "1791851596999-ee1bc1c1",
   "target": "estimate",
   "file": "/path/report.md",
-  "section": { "level": 2, "heading": "Results" },
-  "thread": { "id": "t-90e7e7ef64ac", "messages": [{ "from": "user", "text": "…", "at": "…" }] },
-  "instruction": "…",
-  "reply": "reportboard reply --thread t-90e7e7ef64ac --file <path>",
+  "instruction": "the note to the AI (may be empty)",
+  "comments": [
+    {
+      "id": "c-…",
+      "section": { "level": 2, "heading": "内訳 — 51 人日", "row": "A. Camera check" },
+      "line": 12,
+      "endLine": 12,
+      "quote": "4.5",
+      "comment": "Can the tests come down to 3.5?",
+      "sentBefore": false
+    },
+    { "id": "c-…", "section": null, "line": null, "endLine": null, "quote": "…", "comment": "…", "lost": true, "sentBefore": true }
+  ],
   "sentAt": "…"
 }
 ```
 
-`thread.messages` holds the whole conversation of that section, including this message. When it was sent from a breakdown row, `section` also has `row`: the row's name as shown (code marks dropped), under the heading in `heading` (`level` 0 and `heading` "" when the breakdown is above every heading):
+- `comments` is every comment on the report, in the order of the report; comments that lost their place come last, with `lost: true` and no `section` or lines
+- `section` is the nearest heading before the selected text (`level` 0 and `heading` "" when it is above every heading). `row` is there when the text is inside a breakdown row: the row's name as shown (code marks dropped)
+- `quote` is the selected text as shown on screen (without Markdown marks). `line` and `endLine` are the lines of the Markdown file on disk, 1-based, where the selection starts and ends — of the file as it is when the user sent, even if the window had not reloaded it yet
+- `sentBefore` says whether that comment already went to this `target` in an earlier send, so the agent can tell what is new
 
-```json
-"section": { "level": 2, "heading": "内訳", "row": "A. カメラ本人認証 (identity-verification.md)" }
-```
+Exit codes of `wait`: 0 = got some / 1 = the window is not open / 2 = `--timeout` passed / 3 = the window was closed. `watch` uses the same codes. Sends made while nobody receives are kept for the next `watch` or `wait`.
 
-Exit codes of `wait`: 0 = got some / 1 = the window is not open / 2 = `--timeout` passed / 3 = the window was closed. `watch` uses the same codes, 3 when the window is closed. Messages sent while nobody receives are kept for the next `watch` or `wait`. Under each message the agent has not answered yet, the box says whether the agent has taken it ("The AI has not taken this yet" / "The AI took this at …"), and the line under the box says whether the AI is waiting. `reply` also prints `unread N` when messages from the same report are waiting to be taken.
+A message sent from "Edit with AI" in an older version and never taken is handed over in the new shape: its text in `instruction`, `comments` empty, and `legacySection` with the heading (and row) it was sent from.
 
-When `wait` hands a message to the agent, the conversation shows "Got it. Writing a reply", and after the agent's first reply "Still working on it" under the latest reply, until the agent sends its last reply with `reply --done` (or starts the next `wait`). The agent replies at once with what it is going to do, again at each step that takes a while, and last with the result; replies in a row read as one.
+`reportboard reply` was removed. It exits with rc 1, saying that the answer goes in the conversation.
 
-The agent edits the report when the message asks for a change and answers when it asks a question; either way it replies in the thread, saying what it changed.
+### When the report changes
 
-### Resetting
+Comments are kept in `~/.reportboard/comments/` (one file per report, named by the hash of its path; `REPORTBOARD_HOME` moves `~/.reportboard`), never in the Markdown. The window does not write to the report. Reloading, reopening, or opening the same report in another window, named or not, shows the same comments. Moving or renaming the report detaches them.
 
-"Reset conversations and marks" at the right end of the top bar clears the report open in that window: every conversation on it and the change marks. The Markdown is not touched, and other reports keep their conversations. Before deleting conversations, a strip under the top bar says what goes (how many conversations; messages the agent has not taken yet, which are withdrawn and never reach it; conversations the agent is working on) and asks "Delete" / "Cancel" (Esc cancels too). With only change marks, it clears them at once. The button is shown only when there is something to clear; an unnamed window has "Clear the change marks".
+When the agent rewrites the report, each comment is found again by its text and the text around it. When its text changed but its place is still there — a heading whose numbers changed ("— 51 days" → "— 49 days"), the same cell of a table (same row name, same column), the same part of a breakdown row with the same name — the comment stays there and shows "Was: …" with the old text. A comment with neither goes to "Comments that lost their place" under the title, and the top bar shows "N comments lost their place — show". From there you can attach one to the current selection ("Attach to selection") or delete it. A lost comment comes back by itself if its text comes back.
 
-A `reply` to a conversation the user reset fails with rc 1, saying the conversation was reset in the window and the reply is not shown.
+"Clear the change marks" in the top bar clears the change marks only; comments are deleted one by one.
 
-Conversations are kept in `~/.reportboard/threads/` (one file per report, named by the hash of its path), not next to the report. They survive reloading and reopening. Each one stays with its heading and row when the agent rewrites the report: it follows a heading whose numbers changed ("— 51 days" → "— 49 days") and a row that moved under another heading. When its row is gone, it stays under its heading, saying where it started; when its heading is gone too, it moves to "Conversations whose heading is gone" under the title, and the top bar says how many there are. The conversation you are looking at stays where it is on the screen. Moving or renaming the report detaches its conversations.
+If the comments file cannot be read (broken JSON), the window does not overwrite it: a line under the top bar gives its path, and commenting stops until it is fixed. If saving or sending fails, the window says so and keeps what you wrote in the box.
+
+Earlier versions kept conversations in `~/.reportboard/threads/`. They are no longer read; delete that folder if you do not need them.
 
 ## Keys
 
 | Key | Action |
 | --- | --- |
-| `⌘C` / `⌘V`, `⌘X`, `⌘A`, `⌘Z` / `⌘⇧Z` | Copy / paste, cut, select all, undo / redo (from the Edit menu). Copy text from the report and paste it into an "Edit with AI" box |
+| `⌘⌥M` | Comment on the selected text |
+| `⌘C` / `⌘V`, `⌘X`, `⌘A`, `⌘Z` / `⌘⇧Z` | Copy / paste, cut, select all, undo / redo (from the Edit menu) |
 | `⌘W` | Close the window |
 
 ## Language
 
 Window and messages are in Japanese or English: `--lang ja|en` > `REPORTBOARD_LANG` > the first language in macOS System Settings.
-
-## Known limitations
-
-- If the same report is open in two named windows and you start a conversation on the same heading in both before either has seen the other's, two conversations are created for that heading. Both are shown; the second one under the first, saying where it started

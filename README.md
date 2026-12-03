@@ -6,7 +6,7 @@ macOS windows your coding agent (Claude Code etc.) opens to show you its work.
 | --- | --- | --- |
 | `moodboard` | Images, videos and audio side by side, to compare and pick | [docs/moodboard.md](docs/moodboard.md) |
 | `textboard` | A text file you edit and comment on, sending instructions back to the agent | [docs/textboard.md](docs/textboard.md) |
-| `reportboard` | A Markdown report (measurements, research, estimates), laid out to read | [docs/reportboard.md](docs/reportboard.md) |
+| `reportboard` | A Markdown report (measurements, research, estimates), laid out to read, with comments you send back to the agent | [docs/reportboard.md](docs/reportboard.md) |
 
 ## Requirements
 
