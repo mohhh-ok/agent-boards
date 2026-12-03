@@ -3,7 +3,7 @@
 // version on screen and the version on disk at send time follow the same rules (docs/design.md "付け直しの探し方").
 import { createRequire } from "node:module";
 import { changeComments, newCommentId, readComments, type CommentFile, type CommentPlace, type StoredComment } from "./comments.ts";
-import { linesOf, readableText, sectionAt, type ReportIndex, type Span } from "./reportText.ts";
+import { linesOf, readableText, sectionAt, type LedgerPlace, type ReportIndex, type Span } from "./reportText.ts";
 
 type Anchor = { quote: string; prefix: string; suffix: string; start?: number };
 type AnchorApi = {
@@ -68,12 +68,18 @@ function findPlace(index: ReportIndex, place: CommentPlace): Span | null {
     const heading = index.headings.find((h) => sameHeading(headingKey(index, h.start), place.heading));
     return heading === undefined ? null : trimmed(heading);
   }
+  // A row moved under another heading (an item moved to another phase of an estimate) is followed only when no other
+  // row in the report has its name
+  const underHeadingOrOnly = <T extends Span>(found: T[]): T | undefined =>
+    found.find((s) => sameHeading(headingKey(index, s.start), place.heading)) ?? (found.length === 1 ? found[0] : undefined);
   if (place.kind === "cell") {
-    const cell = index.cells.find((c) => numbersAsHash(c.row) === place.row && numbersAsHash(c.column) === place.column && sameHeading(headingKey(index, c.start), place.heading));
+    const cell = underHeadingOrOnly(index.cells.filter((c) => numbersAsHash(c.row) === place.row && numbersAsHash(c.column) === place.column));
     return cell === undefined ? null : trimmed(cell);
   }
   if (place.kind === "ledger") {
-    const part = index.ledger.find((l) => l.part === place.part && numbersAsHash(l.row) === place.row && sameHeading(headingKey(index, l.start), place.heading));
+    const sameName = (l: LedgerPlace) => numbersAsHash(l.row) === place.row;
+    const row = underHeadingOrOnly(index.ledger.filter((l) => l.part === null && sameName(l)));
+    const part = row === undefined ? undefined : index.ledger.find((l) => l.part === place.part && sameName(l) && row.start <= l.start && l.end <= row.end);
     return part === undefined ? null : trimmed(part);
   }
   return null;

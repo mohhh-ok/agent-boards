@@ -81,6 +81,54 @@ describe("placing comments after the report is rewritten", () => {
     expect(c.originalQuote).toBe("4.5");
   });
 
+  const PHASES = [
+    "# Estimate",
+    "",
+    "## Phase 1",
+    "",
+    "- A. Camera check — 4.5 days. Setup and the adapter",
+    "- B. Selfie capture — 9 days",
+    "- C. Upload — 2 days",
+    "",
+    "## Phase 2",
+    "",
+    "- D. Reports — 3 days",
+    "- E. Billing — 5 days",
+    "",
+  ].join("\n");
+  const TABLE = "| Item | Days |\n|---|---|\n| Screens | 4.5 |\n| Tests | 2 |\n";
+  const PHASES_WITH_TABLE = PHASES.replace("- C. Upload — 2 days\n", `- C. Upload — 2 days\n\n${TABLE}`);
+  const movedTable = (days: string, qa: string) => TABLE.replace("4.5", days).replace("| Tests | 2 |", `| QA | ${qa} |`);
+  const moveA = (md: string, row: string) =>
+    md.replace("- A. Camera check — 4.5 days. Setup and the adapter\n", "").replace("- D. Reports — 3 days\n", `${row}\n- D. Reports — 3 days\n`);
+
+  test("a breakdown row moved under another heading with new text: it follows the row when no other row has its name", () => {
+    comment(PHASES, "Setup and the adapter", "Split these");
+    const [c] = placed(moveA(PHASES, "- A. Camera check — 3 days. The adapter only"));
+    expect(c).toMatchObject({ lost: false, text: "The adapter only", originalQuote: "Setup and the adapter" });
+  });
+
+  test("a breakdown row moved under another heading: with two rows of its name, it loses its place", () => {
+    comment(PHASES, "Setup and the adapter", "Split these");
+    const next = moveA(PHASES, "- A. Camera check — 3 days. The adapter only").replace("- E. Billing — 5 days", "- A. Camera check — 1 days. Retakes");
+    expect(placed(next)[0]).toMatchObject({ lost: true });
+  });
+
+  test("a table moved under another heading with a new number: it follows the cell when no other cell has its row and column", () => {
+    comment(PHASES_WITH_TABLE, "4.5", "Why so long?", 1);
+    const next = PHASES_WITH_TABLE.replace(`\n${TABLE}`, "").replace("- E. Billing — 5 days\n", `- E. Billing — 5 days\n\n${movedTable("3.5", "7")}`);
+    const [c] = placed(next);
+    expect(c).toMatchObject({ lost: false, text: "3.5", originalQuote: "4.5" });
+  });
+
+  test("a table moved under another heading: with two cells of its row and column, it loses its place", () => {
+    comment(PHASES_WITH_TABLE, "4.5", "Why so long?", 1);
+    const next = PHASES_WITH_TABLE.replace("— 4.5 days", "— 6 days")
+      .replace(`\n${TABLE}`, "")
+      .replace("- E. Billing — 5 days\n", `- E. Billing — 5 days\n\n${movedTable("3.5", "7")}\n## Phase 3\n\n${movedTable("1.5", "8")}`);
+    expect(placed(next)[0]).toMatchObject({ lost: true });
+  });
+
   test("a short quote found elsewhere does not win over the place the comment was made in", () => {
     comment(REPORT, "4.5", "Why so long?", 1);
     // The table's 4.5 changes; the breakdown still has a 4.5
