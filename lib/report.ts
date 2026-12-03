@@ -15,7 +15,7 @@
 import { Lexer, Marked, Renderer, type Token, type Tokens } from "marked";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { indexReport, type ReportIndex } from "./reportText.ts";
+import { indexReport, walkHtml, type ReportIndex } from "./reportText.ts";
 
 export type Heading = { id: string; text: string };
 export type RenderedReport = { title: string | null; html: string; headings: Heading[]; index: ReportIndex };
@@ -247,20 +247,15 @@ function parseNumber(text: string): number {
 // Wraps quantities in running text. Leaves tags, attributes and the inside of code alone.
 // A named entity other than the ones lib/reportText.ts turns back into text (&copy; …) is shown as written, so the
 // text the window process reads from this HTML is the text the page shows
-function emphasizeQuantities(html: string): string {
-  let codeDepth = 0;
-  return html
-    .split(/(<[^>]+>)/)
-    .map((part) => {
-      if (part.startsWith("<")) {
-        if (/^<(code|pre)\b/.test(part)) codeDepth += 1;
-        else if (/^<\/(code|pre)>/.test(part)) codeDepth = Math.max(0, codeDepth - 1);
-        return part;
-      }
-      const text = part.replace(/&(?!(?:amp|lt|gt|quot|#39|nbsp|#\d+|#x[0-9a-f]+);)/gi, "&amp;");
-      return codeDepth > 0 ? text : text.replace(QUANTITY, (quantity) => `<span class="qty">${quantity}</span>`);
-    })
-    .join("");
+export function emphasizeQuantities(html: string): string {
+  return walkHtml<{ tag: string }>(html, {
+    text: (_, stack, raw) => {
+      const text = raw.replace(/&(?!(?:amp|lt|gt|quot|#39|nbsp|#\d+|#x[0-9a-f]+);)/gi, "&amp;");
+      return stack.some((o) => o.tag === "code" || o.tag === "pre") ? text : text.replace(QUANTITY, (quantity) => `<span class="qty">${quantity}</span>`);
+    },
+    open: ({ tag }) => ({ element: { tag } }),
+    close: () => {},
+  }).html;
 }
 
 function plainText(html: string): string {

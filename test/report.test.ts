@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { renderReport } from "../lib/report.ts";
+import { emphasizeQuantities, renderReport } from "../lib/report.ts";
 
 // The attributes for comments (data-src and the like; test/reportText.test.ts) are left out, so these read as the layout
 const render = (md: string) => {
@@ -62,6 +62,16 @@ describe("renderReport", () => {
     expect(r.html).toContain('<span class="qty">50.5 人日</span>');
     expect(r.html).toContain('<span class="qty">30%</span>');
     expect(r.html).toContain("<code>12 件</code>");
+  });
+
+  // Raw HTML in the Markdown is shown as text, so these come only from HTML handed in. Inside code or not is counted
+  // by the tags opened and closed as walkHtml counts them (lib/reportText.ts), like indexReport and changeBlocks
+  test("code is counted by walkHtml's open elements: self-closing, any case, closing tags with a space, outer closes", () => {
+    expect(emphasizeQuantities("<code/>3件 2件")).toBe('<code/><span class="qty">3件</span> <span class="qty">2件</span>');
+    expect(emphasizeQuantities("<CODE>3件</CODE> 2件")).toBe('<CODE>3件</CODE> <span class="qty">2件</span>');
+    expect(emphasizeQuantities("<code>1件</code > 2件")).toBe('<code>1件</code > <span class="qty">2件</span>');
+    expect(emphasizeQuantities("<code><pre></code> 3件")).toBe('<code><pre></code> <span class="qty">3件</span>');
+    expect(emphasizeQuantities("<pre><code>1件</pre> 2件")).toBe('<pre><code>1件</pre> <span class="qty">2件</span>');
   });
 
   test("raw HTML is shown as text", () => {

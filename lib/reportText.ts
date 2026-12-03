@@ -32,8 +32,9 @@ export type ReportIndex = {
 export type OpeningTag = { tag: string; name: string; attrs: string; slash: string; empty: boolean };
 
 export type HtmlWalk<E extends { tag: string }> = {
-  // text: with its entities turned into characters
-  text(text: string, stack: readonly E[]): void;
+  // text: with its entities turned into characters; raw: as written in the HTML. Returns what to write in place of raw,
+  // when not raw as it is
+  text(text: string, stack: readonly E[], raw: string): string | void;
   // tag: lower case; name: as written; slash: "/" when self-closing. empty: a void or self-closing tag, which opens
   // nothing (element is not kept). html: what to write in place of the tag, when not the tag as it is
   open(tag: OpeningTag, stack: readonly E[]): { element: E; html?: string };
@@ -49,8 +50,7 @@ export function walkHtml<E extends { tag: string }>(html: string, walk: HtmlWalk
   for (const part of html.split(/(<[^>]*>)/)) {
     if (part === "") continue;
     if (!part.startsWith("<")) {
-      walk.text(decodeEntities(part), stack);
-      out.push(part);
+      out.push(walk.text(decodeEntities(part), stack, part) ?? part);
       continue;
     }
     const closing = /^<\/([a-zA-Z0-9]+)\s*>$/.exec(part);

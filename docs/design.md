@@ -22,7 +22,7 @@
 - `lib/windows.ts`: `--target` の窓の管理。状態ディレクトリ（`/tmp/<コマンド名>-<uid>/`、権限 700 と持ち主の確認）・名前ごとのロック・pid ファイルと「その pid が今もこのコマンドの窓か」の確認・差し替え要求・ack の受け渡し・新しい窓のプロセスの起動・`--close`・`--list`・古いファイルの掃除・窓のプロセスの後片付け・ページの URL の組み立て
 - `lib/lock.ts`: ディレクトリを作って取るロック。持ち主の印を書き、解放は自分の印のときだけ。古いロックの引き継ぎは `<lock>.break` を取ってから行う。`withLock(path, change)` は `<path>.lock` を取って待ち（既定の待ち時間と引き継ぐまでの時間を持つ）、取れたら `change` を行う。`lib/windows.ts`（名前ごとのロック。`tryLock` を直に使う）と `lib/comments.ts`（コメントのファイル）・`lib/changeMarks.ts`（変わった所の印の記録）が使う
 - `lib/files.ts`: ファイルの小さな道具。一時ファイルに書いて rename で置き換える書き込み、ファイルの版（mtime と size）、ファイルについての記録の置き場（`recordPath(home, folder, path)` で `<home>/<folder>/<絶対パスの sha256>.json`。コメントは `comments`、変わった所の印は `marks`）、エラーのコードの判定
-- `lib/reportText.ts` の `walkHtml`: 描画した HTML をタグと文に分け、開いている要素を積みながら、文・開きタグ・閉じタグを呼ぶ側に渡す。void のタグと自己終了のタグは何も開かない。`indexReport`（本文の文字）と `lib/changeMarks.ts` の `changeBlocks`（印のブロック）が使う
+- `lib/reportText.ts` の `walkHtml`: 描画した HTML をタグと文に分け、開いている要素を積みながら、文・開きタグ・閉じタグを呼ぶ側に渡す。void のタグと自己終了のタグは何も開かない。文は実体を文字に戻したものと HTML に書かれたままの切れ端の両方を渡し、呼ぶ側は開きタグと文の代わりに書く HTML を返せる。`indexReport`（本文の文字）、`lib/changeMarks.ts` の `changeBlocks`（印のブロック）、`lib/report.ts` の `emphasizeQuantities`（code と pre の外の数量の強調）が使う
 - `lib/lcs.js`: 2 つの並びの最長共通部分列（表と辿り。セルの数の上限は呼ぶ側が渡し、超えたら null）。reportboard のページが `<script>` で読み（前の文の中の違い）、`lib/changeMarks.ts` が `require` で読む（2 つの版のブロックの対応。先頭と末尾の同じ所を切るのは呼ぶ側）
 - `lib/readable.js`: 本文の範囲を人が読む形にする `readableJoin`。区切りの無いブロックの境目に改行、セルの境目に空白を入れる（同じ位置では改行。直前が空白なら足さない）。ブロックとセルの始まりの一覧は呼ぶ側が作る。reportboard のページが `<script>` で読み（新しいコメントの引用。DOM の `data-o` の要素とタグ名から）、`lib/reportText.ts` の `readableText` が `require` で読む（送るコメント。index の blocks と cells から）
 - `lib/cli.ts`: 3 つのコマンドの共通のエラーの出し方（使い方の誤り・`--target` の名前・状態ディレクトリ・テキストのファイルの確かめ）。文言は各コマンドのメッセージ表から受け取る
