@@ -428,6 +428,21 @@ describe("the change marks stay until the user clears them", () => {
     expect(marks(page)).toEqual(["1:0"]);
   });
 
+  test("going to a mark from the bar says which one it is", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, C);
+    await until(() => marks(page).length === 2, "two marks");
+    const jump = page.document.getElementById("changes-jump") as unknown as HTMLButtonElement;
+    jump.click();
+    expect(page.document.getElementById("status")?.textContent).toBe("Change 1 of 2");
+    jump.click();
+    expect(page.document.getElementById("status")?.textContent).toBe("Change 2 of 2");
+    expect(page.document.querySelector("#report .is-flash")?.textContent).toBe("Beta changed.");
+    // A version's entry starts from its first mark
+    (page.document.querySelector("#marks-legend .legend-chip") as unknown as HTMLButtonElement).click();
+    expect(page.document.getElementById("status")?.textContent).toBe("Change 1 of 2");
+  });
+
   test("Read clears that mark only, in every window on the report, and adds no text to the block", async () => {
     const page = await openPage(A);
     rewrite(page.path, C);

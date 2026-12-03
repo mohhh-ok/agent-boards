@@ -89,7 +89,7 @@
   /* The mark sits in the gutter left of the block, so it never covers the text; the bar is the same distance from
      the column's edge for every kind of block. A list item reaches over its bullet too */
   .report .is-changed, .report tr.is-changed > td:first-child {
-    --mark-reach: 12px;
+    --mark-reach: 10px;
     box-shadow: calc(-1 * var(--mark-reach)) 0 0 var(--tint), calc(-3px - var(--mark-reach)) 0 0 var(--v);
   }
   .report .is-changed, .report tr.is-changed > td { background: var(--tint); }
@@ -100,8 +100,8 @@
   .report .is-changed, .report tr.is-changed > td:first-child { position: relative; }
   .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before {
     content: attr(data-v);
-    position: absolute; top: 0.3em; right: calc(100% + var(--mark-reach) - 2px);
-    min-width: 16px; padding: 0 3px; border-radius: 3px;
+    position: absolute; top: 0; right: calc(100% + var(--mark-reach));
+    min-width: 14px; padding: 0 2px; border-radius: 3px 0 0 3px;
     background: var(--v); color: #fff;
     font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-style: normal;
     user-select: none; -webkit-user-select: none;
@@ -111,7 +111,7 @@
   .report .is-changed:not(tr), .report table:has(tr.is-changed) :is(td, th):last-child { padding-right: 5.5em; }
   .report tr.is-changed > td:last-child { position: relative; }
   .report .mark-read {
-    position: absolute; top: 0.2em; right: 4px;
+    position: absolute; top: 3px; right: 6px;
     font: inherit; font-size: 12px; font-weight: 600; line-height: 1.5;
     color: var(--v); background: var(--page); border: 1px solid var(--v); border-radius: 3px;
     padding: 0 7px; cursor: pointer;
@@ -120,6 +120,9 @@
   .report .mark-read::after { content: attr(aria-label); }
   .report .mark-read:hover { color: var(--page); background: var(--v); }
   .report .mark-read:disabled { opacity: 0.5; cursor: default; }
+  /* The mark gone to from the bar, for a moment */
+  .report .is-changed.is-flash, .report tr.is-changed.is-flash > td { animation: mark-flash 1.2s ease-out; }
+  @keyframes mark-flash { 0%, 40% { outline: 2px solid var(--v); outline-offset: 2px; } 100% { outline: 2px solid transparent; outline-offset: 2px; } }
   /* The second row of the bar, while there are marks: where they are, what each colour is, and the clear button */
   .marks-row {
     flex: 1 0 100%; order: 98;
@@ -559,6 +562,7 @@ const STRINGS = {
     marksUnreadable: (path) => `変わった所の記録を読めません。上書きしないので、中身を確かめてください: ${path}`,
     versionLegend: (n, time, count) => `版 ${n}　${time} · ${count} か所`,
     versionJump: "この版で変わった所を順に見る",
+    markAt: (i, n) => `変わった所 ${i} / ${n}`,
     markRead: "読んだ",
     markReadHint: "この印だけ消します。ほかの印は残ります",
     more: "続きを読む",
@@ -634,6 +638,7 @@ const STRINGS = {
     marksUnreadable: (path) => `The change marks file cannot be read. It is left as it is; check its contents: ${path}`,
     versionLegend: (n, time, count) => `Version ${n}  ${time} · ${count} change${count === 1 ? "" : "s"}`,
     versionJump: "Go through what changed in this version",
+    markAt: (i, n) => `Change ${i} of ${n}`,
     markRead: "Read",
     markReadHint: "Clears this mark only. The other marks stay",
     more: "Read more",
@@ -1767,17 +1772,27 @@ function setMarks(next) {
 }
 
 // Each press goes to the next mark, in the order of the report
-function jumpToMark(list) {
+// The mark gone to flashes and the bar says which one it is, so a press shows even when the mark was already on screen
+let jumpKey = null;
+function jumpToMark(list, key) {
+  if (key !== jumpKey) changeIndex = 0;
+  jumpKey = key;
   if (list.length === 0) return;
-  list[changeIndex % list.length].scrollIntoView({ block: "center" });
+  const at = changeIndex % list.length;
+  const el = list[at];
+  el.scrollIntoView({ block: "center" });
+  for (const other of $report.querySelectorAll(".is-flash")) other.classList.remove("is-flash");
+  void el.offsetWidth;
+  el.classList.add("is-flash");
+  flashStatus(T.markAt(at + 1, list.length));
   changeIndex += 1;
 }
 
-$jump.addEventListener("click", () => jumpToMark(changed));
+$jump.addEventListener("click", () => jumpToMark(changed, "all"));
 $legend.addEventListener("click", (event) => {
   const chip = event.target.closest(".legend-chip");
   if (!chip) return;
-  jumpToMark(changed.filter((el) => el.dataset.v === chip.dataset.v));
+  jumpToMark(changed.filter((el) => el.dataset.v === chip.dataset.v), chip.dataset.v);
 });
 
 $report.addEventListener("click", async (event) => {
