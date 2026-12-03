@@ -4,10 +4,13 @@
 // "Clear the change marks" button moves the seen version forward (clearMarks); a rendering only adds versions.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { stampOf, writeFileAtomic } from "./files.ts";
 import { withLock } from "./lock.ts";
 import { walkHtml } from "./reportText.ts";
+
+const { lcsMatch } = createRequire(import.meta.url)("./lcs.js") as { lcsMatch(a: string[], b: string[], maxCells: number): number[] | null };
 
 // hashes[i]: the text of block i; texts[i]: that text as shown to the user, with cells and lines kept apart;
 // parent[i]: the block it sits in, or -1
@@ -182,24 +185,10 @@ function align(old: string[], now: string[]): number[] {
     match[now.length - 1 - tail] = old.length - 1 - tail;
     tail++;
   }
-  const rows = old.length - head - tail;
-  const cols = now.length - head - tail;
-  if (rows === 0 || cols === 0 || rows * cols > ALIGN_MAX_CELLS) return match;
-  const width = cols + 1;
-  const lcs = new Uint16Array((rows + 1) * width);
-  for (let i = rows - 1; i >= 0; i--) {
-    for (let j = cols - 1; j >= 0; j--) {
-      lcs[i * width + j] = old[head + i] === now[head + j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
-    }
-  }
-  for (let i = 0, j = 0; i < rows && j < cols; ) {
-    if (old[head + i] === now[head + j]) {
-      match[head + j] = head + i;
-      i++;
-      j++;
-    } else if (lcs[(i + 1) * width + j] >= lcs[i * width + j + 1]) i++;
-    else j++;
-  }
+  const middle = lcsMatch(old.slice(head, old.length - tail), now.slice(head, now.length - tail), ALIGN_MAX_CELLS);
+  middle?.forEach((i, j) => {
+    if (i !== -1) match[head + j] = head + i;
+  });
   return match;
 }
 

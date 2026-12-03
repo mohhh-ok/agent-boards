@@ -603,6 +603,7 @@
 <button type="button" class="comment-start" id="comment-start" hidden></button>
 <script src="enterKey.js"></script>
 <script src="lib/commentCards.js"></script>
+<script src="lib/lcs.js"></script>
 <script>
 "use strict";
 const STRINGS = {
@@ -2008,20 +2009,19 @@ const DIFF_TOKENS = /[A-Za-z0-9_]+(?:[.,][0-9]+)*|\s+|[^]/gu;
 function changedText(before, now, whole = before) {
   const a = before.match(DIFF_TOKENS) ?? [];
   const b = now.match(DIFF_TOKENS) ?? [];
-  if (a.length === 0 || a.length * b.length > DIFF_MAX_CELLS) return [before];
-  const width = b.length + 1;
-  const lcs = new Uint16Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      lcs[i * width + j] = a[i] === b[j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
-    }
-  }
+  const match = a.length === 0 ? null : Lcs.lcsMatch(a, b, DIFF_MAX_CELLS);
+  if (match === null) return [before];
   // ops: the earlier text and the words added, in order: "=" kept, "-" gone, "+" added
   const ops = [];
-  for (let i = 0, j = 0; i < a.length || j < b.length; ) {
-    if (i < a.length && j < b.length && a[i] === b[j]) ops.push({ op: "=", t: a[i++] }), j++;
-    else if (j >= b.length || (i < a.length && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1])) ops.push({ op: "-", t: a[i++] });
-    else ops.push({ op: "+", t: b[j++] });
+  let i = 0;
+  for (let j = 0; j <= b.length; j++) {
+    const until = j < b.length ? match[j] : a.length;
+    if (until === -1) {
+      ops.push({ op: "+", t: b[j] });
+      continue;
+    }
+    while (i < until) ops.push({ op: "-", t: a[i++] });
+    if (j < b.length) ops.push({ op: "=", t: a[i++] });
   }
   // A single character or a space kept between two changes is taken into them, so the mark is not cut
   const changeAt = (k) => k >= 0 && k < ops.length && ops[k].op !== "=";
