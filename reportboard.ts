@@ -35,7 +35,7 @@ import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
 import { readComments, UnreadableComments } from "./lib/comments.ts";
 import { commentsPath, sameStamp, stampOf, type DiskStamp } from "./lib/files.ts";
 import { checkedTextFile, createCliErrors, fatal } from "./lib/cli.ts";
-import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, SelectionGone, type Selection } from "./lib/reportComments.ts";
+import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, removeLostComments, SelectionGone, type Selection } from "./lib/reportComments.ts";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const htmlPath = resolve(dirname(scriptPath), "reportboard.html");
@@ -229,6 +229,7 @@ type CommentRequest =
   | { op: "add"; selection: Selection; body: string; shown: DiskStamp }
   | { op: "edit"; id: string; body: string }
   | { op: "delete"; id: string }
+  | { op: "deleteLost"; ids: string[] }
   | { op: "reattach"; id: string; selection: Selection; shown: DiskStamp };
 
 // What the window process does for the page, apart from the webview, so the preview (scripts/preview-report.ts) and
@@ -317,6 +318,7 @@ export function createReportWindow(config: { target: string | null; home: string
         if (request.op === "add") addComment({ home, reportPath, index: shownIndex.index, selection, shownMatches, body: request.body });
         else reattachComment({ home, reportPath, index: shownIndex.index, id: request.id, selection, shownMatches });
       } else if (request.op === "edit") editComment({ home, reportPath, id: request.id, body: request.body });
+      else if (request.op === "deleteLost") removeLostComments({ home, reportPath, index: shownIndex.index, ids: request.ids });
       else removeComment({ home, reportPath, id: request.id });
       return { ok: true, ...commentsNow() };
     } catch (error) {

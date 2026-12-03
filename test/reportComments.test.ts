@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { readComments } from "../lib/comments.ts";
 import { commentsPath } from "../lib/files.ts";
 import { renderReport } from "../lib/report.ts";
-import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment } from "../lib/reportComments.ts";
+import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, removeLostComments } from "../lib/reportComments.ts";
 
 let home: string;
 const reportPath = "/reports/estimate.md";
@@ -208,6 +208,43 @@ describe("keeping comments", () => {
     const at = index.text.indexOf("B. Selfie");
     reattachComment({ home, reportPath, index, id, selection: { start: at, end: at + 9, quote: "B. Selfie", prefix: "", suffix: "" }, shownMatches: true });
     expect(placed(next)[0]).toMatchObject({ text: "B. Selfie", originalQuote: null });
+  });
+
+  describe("deleting the lost comments at once", () => {
+    const GONE = REPORT.replace("- A. Camera check — 4.5 days. Setup and the adapter\n", "").replace("- B. Selfie capture — 9 days\n", "");
+    const lostIds = () => placed(GONE).filter((c) => c.lost).map((c) => c.id);
+
+    test("the lost ones go; the attached one stays", () => {
+      comment(REPORT, "Setup and the adapter", "gone 1");
+      comment(REPORT, "Selfie capture", "gone 2");
+      comment(REPORT, "two parts", "kept");
+      const ids = lostIds();
+      expect(ids).toHaveLength(2);
+      expect(removeLostComments({ home, reportPath, index: indexOf(GONE), ids })).toBe(2);
+      expect(readComments(home, reportPath).comments.map((c) => c.body)).toEqual(["kept"]);
+    });
+
+    test("when every comment was lost, the file goes", () => {
+      comment(REPORT, "Setup and the adapter", "gone 1");
+      comment(REPORT, "Selfie capture", "gone 2");
+      removeLostComments({ home, reportPath, index: indexOf(GONE), ids: lostIds() });
+      expect(existsSync(commentsPath(home, reportPath))).toBe(false);
+    });
+
+    test("only those asked about and still lost: one attached again and one lost later stay", () => {
+      const attachedAgain = comment(REPORT, "Setup and the adapter", "attached again");
+      comment(REPORT, "Selfie capture", "gone");
+      const ids = lostIds();
+      // Meanwhile another window attaches one again and a new comment loses its place
+      const index = indexOf(GONE);
+      const at = index.text.indexOf("two parts");
+      reattachComment({ home, reportPath, index, id: attachedAgain, selection: { start: at, end: at + 9, quote: "two parts", prefix: "", suffix: "" }, shownMatches: true });
+      const lostLater = comment(REPORT, "Camera check", "lost later");
+      expect(lostIds()).toContain(lostLater);
+      expect(lostIds()).not.toContain(attachedAgain);
+      expect(removeLostComments({ home, reportPath, index, ids })).toBe(1);
+      expect(readComments(home, reportPath).comments.map((c) => c.body)).toEqual(["attached again", "lost later"]);
+    });
   });
 
   test("an unreadable file is not written over", () => {

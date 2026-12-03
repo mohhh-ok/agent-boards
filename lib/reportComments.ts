@@ -186,6 +186,18 @@ export function removeComment(params: { home: string; reportPath: string; id: st
   });
 }
 
+// ids: the lost comments the user was asked about. One that another window attached again meanwhile is kept, and one
+// that lost its place after the question is not among ids. Returns how many were deleted
+export function removeLostComments(params: { home: string; reportPath: string; index: ReportIndex; ids: string[] }): number {
+  const asked = new Set(params.ids);
+  return changeComments(params.home, params.reportPath, (data) => {
+    const before = data.comments.length;
+    data.comments = data.comments.filter((c) => !asked.has(c.id) || locateComment(params.index, c) !== null);
+    if (data.comments.length === 0) data.sends = {};
+    return before - data.comments.length;
+  });
+}
+
 export function reattachComment(params: { home: string; reportPath: string; index: ReportIndex; id: string; selection: Selection; shownMatches: boolean }): boolean {
   const anchor = anchorFor(params.index, params.selection, params.shownMatches);
   if (anchor === null) throw new SelectionGone();
