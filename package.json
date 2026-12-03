@@ -26,7 +26,7 @@
   "devDependencies": {
     "@evilmartians/lefthook": "^2.2.4",
     "@types/bun": "latest",
-    "happy-dom": "^20.14.6",
+    "happy-dom": "^21.0.4",
     "typescript": "^5.9.0"
   }
 }
