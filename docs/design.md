@@ -24,6 +24,7 @@
 - `lib/files.ts`: ファイルの小さな道具。一時ファイルに書いて rename で置き換える書き込み、ファイルの版（mtime と size）、ファイルについての記録の置き場（`recordPath(home, folder, path)` で `<home>/<folder>/<絶対パスの sha256>.json`。コメントは `comments`、変わった所の印は `marks`）、エラーのコードの判定
 - `lib/reportText.ts` の `walkHtml`: 描画した HTML をタグと文に分け、開いている要素を積みながら、文・開きタグ・閉じタグを呼ぶ側に渡す。void のタグと自己終了のタグは何も開かない。`indexReport`（本文の文字）と `lib/changeMarks.ts` の `changeBlocks`（印のブロック）が使う
 - `lib/lcs.js`: 2 つの並びの最長共通部分列（表と辿り。セルの数の上限は呼ぶ側が渡し、超えたら null）。reportboard のページが `<script>` で読み（前の文の中の違い）、`lib/changeMarks.ts` が `require` で読む（2 つの版のブロックの対応。先頭と末尾の同じ所を切るのは呼ぶ側）
+- `lib/readable.js`: 本文の範囲を人が読む形にする `readableJoin`。区切りの無いブロックの境目に改行、セルの境目に空白を入れる（同じ位置では改行。直前が空白なら足さない）。ブロックとセルの始まりの一覧は呼ぶ側が作る。reportboard のページが `<script>` で読み（新しいコメントの引用。DOM の `data-o` の要素とタグ名から）、`lib/reportText.ts` の `readableText` が `require` で読む（送るコメント。index の blocks と cells から）
 - `lib/cli.ts`: 3 つのコマンドの共通のエラーの出し方（使い方の誤り・`--target` の名前・状態ディレクトリ・テキストのファイルの確かめ）。文言は各コマンドのメッセージ表から受け取る
 - `lib/anchor.js`・`lib/commentCards.js`・`enterKey.js`: textboard と reportboard のページが `<script>` で読む部品（コメントの位置の探し方、コメントのカードの積み上げと入力欄、IME の確定の Enter を送信にしない扱い）。テストと窓のプロセスは `require` で読む。`enterKey.js` は統合前からの置き場のままリポの直下にある
 

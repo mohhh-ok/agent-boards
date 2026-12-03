@@ -604,6 +604,7 @@
 <script src="enterKey.js"></script>
 <script src="lib/commentCards.js"></script>
 <script src="lib/lcs.js"></script>
+<script src="lib/readable.js"></script>
 <script>
 "use strict";
 const STRINGS = {
@@ -1039,25 +1040,10 @@ function selectionNow() {
   return { start, end, quote, prefix: reportText.slice(Math.max(0, start - 32), start), suffix: reportText.slice(end, end + 32) };
 }
 
-// The report's text of [start, end) with a break where blocks or cells meet with nothing between them, as
-// readableText in lib/reportText.ts does for the comments the window process sends
+// The report's text of [start, end) as a person reads it (lib/readable.js)
 function readableQuote(start, end) {
-  const breaks = new Map();
-  for (const el of $report.querySelectorAll("[data-o]")) {
-    const at = Number(el.dataset.o);
-    if (at <= start || at >= end) continue;
-    const cell = el.tagName === "TD" || el.tagName === "TH";
-    if (!cell || !breaks.has(at)) breaks.set(at, cell ? " " : "\n");
-    else if (!cell) breaks.set(at, "\n");
-  }
-  let out = "";
-  let from = start;
-  for (const at of [...breaks.keys()].sort((a, b) => a - b)) {
-    out += reportText.slice(from, at);
-    if (!/\s$/.test(out)) out += breaks.get(at);
-    from = at;
-  }
-  return out + reportText.slice(from, end);
+  const starts = [...$report.querySelectorAll("[data-o]")].map((el) => ({ at: Number(el.dataset.o), cell: el.tagName === "TD" || el.tagName === "TH" }));
+  return Readable.readableJoin(reportText, start, end, starts);
 }
 
 // Wrap the text of each placed comment in <mark>. Overlapping comments share a mark (data-comments lists them)

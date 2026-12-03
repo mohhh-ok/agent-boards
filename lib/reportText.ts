@@ -5,6 +5,12 @@
 // (a block and the characters before it inside the block) into a position here, without making the text itself.
 // It lists where the headings, table cells and breakdown rows are, for the lines and sections of a comment and for
 // placing a comment again after a rewrite
+import { createRequire } from "node:module";
+
+const { readableJoin } = createRequire(import.meta.url)("./readable.js") as {
+  readableJoin(text: string, start: number, end: number, starts: { at: number; cell: boolean }[]): string;
+};
+
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 
 export type Span = { start: number; end: number };
@@ -144,26 +150,17 @@ export function linesOf(index: ReportIndex, start: number, end: number): { line:
   return { line, endLine: endLine === null || line === null ? endLine ?? line : Math.max(line, endLine) };
 }
 
-// The text of [start, end) as a person reads it. Blocks and table cells written back to back in the HTML (a heading
-// and the table under it, the cells of a row) have nothing between them in the report's text: a line break goes
-// between blocks and a space between cells, where no whitespace is
+// The text of [start, end) as a person reads it (lib/readable.js). A row starts where its first cell does; the row is the
+// longer block there
 export function readableText(index: ReportIndex, start: number, end: number): string {
-  const breaks = new Map<number, string>();
-  for (const cell of index.cells) if (cell.start > start && cell.start < end) breaks.set(cell.start, " ");
+  const cellEnds = new Map<number, number>();
+  for (const cell of index.cells) if (!cellEnds.has(cell.start)) cellEnds.set(cell.start, cell.end);
+  const starts = index.cells.map((cell) => ({ at: cell.start, cell: true }));
   for (const block of index.blocks) {
-    if (block.start <= start || block.start >= end) continue;
-    // A row starts where its first cell does; the row is the longer block there
-    const cell = index.cells.find((c) => c.start === block.start);
-    if (cell === undefined || block.end > cell.end) breaks.set(block.start, "\n");
+    const cellEnd = cellEnds.get(block.start);
+    if (cellEnd === undefined || block.end > cellEnd) starts.push({ at: block.start, cell: false });
   }
-  let out = "";
-  let from = start;
-  for (const at of [...breaks.keys()].sort((a, b) => a - b)) {
-    out += index.text.slice(from, at);
-    if (!/\s$/.test(out)) out += breaks.get(at);
-    from = at;
-  }
-  return out + index.text.slice(from, end);
+  return readableJoin(index.text, start, end, starts);
 }
 
 export function sectionAt(index: ReportIndex, offset: number): { level: number; heading: string; row?: string } {
