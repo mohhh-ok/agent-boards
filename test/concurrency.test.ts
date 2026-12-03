@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addUserMessage, readThreads } from "../lib/threads.ts";
+import { readComments } from "../lib/comments.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -22,19 +22,13 @@ test("launches for the same name that overlap all get the lock in turn, without 
   for (const r of results) expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: "" });
 }, 60_000);
 
-test("the window and reply writing one thread at the same time lose no message", async () => {
-  const worker = join(import.meta.dir, "workers/thread-worker.ts");
+test("windows writing comments on one report at the same time lose none", async () => {
+  const worker = join(import.meta.dir, "workers/comment-worker.ts");
   const report = "/reports/race.md";
-  const thread = addUserMessage({ home: dir, reportPath: report, threadId: null, section: { level: 2, text: "s", occurrence: 0 }, text: "first" });
-  const writers = [
-    [worker, dir, report, thread.id, "user", "40", "u1"],
-    [worker, dir, report, thread.id, "user", "40", "u2"],
-    [worker, dir, report, thread.id, "ai", "40", "a1"],
-    [worker, dir, report, thread.id, "ai", "40", "a2"],
-  ];
-  const results = await runAll(writers);
+  const tags = ["w1", "w2", "w3", "w4"];
+  const results = await runAll(tags.map((tag) => [worker, dir, report, "40", tag]));
   for (const r of results) expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: "" });
-  const texts = readThreads(dir, report).threads[0].messages.map((m) => m.text);
-  expect(texts).toHaveLength(1 + 4 * 40);
-  for (const tag of ["u1", "u2", "a1", "a2"]) for (let i = 0; i < 40; i++) expect(texts).toContain(`${tag}-${i}`);
+  const bodies = readComments(dir, report).comments.map((c) => c.body);
+  expect(bodies).toHaveLength(4 * 40);
+  for (const tag of tags) for (let i = 0; i < 40; i++) expect(bodies).toContain(`${tag}-${i}`);
 }, 60_000);
