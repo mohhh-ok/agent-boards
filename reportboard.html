@@ -330,6 +330,7 @@
   .notice.is-info { background: var(--page); color: var(--text); }
   .notice.is-info.is-fresh { background: var(--changed); font-weight: 600; }
   .send-panel textarea:disabled { opacity: 0.5; }
+  .notice-action { font-weight: 600; white-space: nowrap; }
 
   /* ---- comments ---- */
   /* What a comment is on: a yellow ground and an underline, unlike the blue tint of a changed block, so both show
@@ -497,6 +498,7 @@ const STRINGS = {
     reattachHint: "付け直すには、先に本文の文を選んでください",
     sentAt: (time) => `送信済み ${time}`,
     sentLatest: (time) => `送信済み ${time}（最後に送った分）`,
+    showSent: "送ったコメントを見る",
     notSent: "まだ送っていません",
     originalText: (q) => `元の文: ${q}`,
     lostTitle: (n) => `場所を失ったコメント（${n}）`,
@@ -562,6 +564,7 @@ const STRINGS = {
     reattachHint: "Select text in the report first",
     sentAt: (time) => `Sent ${time}`,
     sentLatest: (time) => `Sent ${time} (the latest send)`,
+    showSent: "See the comments sent",
     notSent: "Not sent yet",
     originalText: (q) => `Was: ${q}`,
     lostTitle: (n) => `Comments that lost their place (${n})`,
@@ -1425,6 +1428,15 @@ function updateDelivery() {
   const justSent = Date.now() - sentHereAt < ANSWER_HINT_MS;
   $notice.hidden = !stuck && !justSent;
   $notice.textContent = justSent ? T.justSent(sentHereCount, sentHereFresh, stuck) : T.sentNotWaiting;
+  // In a narrow window the comments are in a list the send closed; the confirmation opens it again
+  if (justSent && narrow.matches) {
+    const show = document.createElement("button");
+    show.type = "button";
+    show.className = "text-button notice-action";
+    show.textContent = T.showSent;
+    show.addEventListener("click", () => $comments.classList.add("is-open"));
+    $notice.append(" ", show);
+  }
   $notice.classList.toggle("is-fresh", justSent);
 }
 
