@@ -1,5 +1,5 @@
-// A lock between processes: a directory made with mkdir (atomic), holding the owner's token. How long to wait and how
-// to sleep between tries are the caller's
+// A lock between processes: a directory made with mkdir (atomic), holding the owner's token. tryLock and releaseLock
+// leave how long to wait and how to sleep between tries to the caller; withLock waits in its own way
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
