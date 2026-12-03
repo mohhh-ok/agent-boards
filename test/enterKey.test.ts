@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Window } from "happy-dom";
+import { pageOwnCode } from "../scripts/inline-scripts.ts";
 // enterKey.js is CommonJS shared with the windows (<script>)
 const enterKey = require("../enterKey.js");
 
@@ -102,7 +103,7 @@ describe("the windows use the shared handling", () => {
     test(`${page} loads enterKey.js and has no Enter handling of its own`, () => {
       const html = readFileSync(resolve(import.meta.dir, "..", page), "utf8");
       expect(html).toContain('<script src="enterKey.js"></script>');
-      expect(html).not.toMatch(/isComposing|keyCode === 229|compositionend/);
+      expect(pageOwnCode(page)).not.toMatch(/isComposing|keyCode === 229|compositionend/);
     });
   }
 });
