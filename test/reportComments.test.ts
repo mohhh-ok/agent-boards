@@ -192,9 +192,38 @@ describe("what is sent", () => {
     comment(REPORT, "two parts", "x");
     const { updated } = commentsToSend({ home, reportPath, index: indexOf(REPORT), target: "estimate" });
     markSent({ home, reportPath, target: "estimate", sendId: "s2", at: "t2", updated });
-    markReceived({ home, reportPath, target: "estimate", sendId: "s1" });
+    markReceived({ home, reportPath, target: "estimate", sendId: "s1", at: "t1" });
     expect(readComments(home, reportPath).sends.estimate.receivedAt).toBeUndefined();
-    markReceived({ home, reportPath, target: "estimate", sendId: "s2", now: new Date(0) });
+    markReceived({ home, reportPath, target: "estimate", sendId: "s2", at: "t2", now: new Date(0) });
     expect(readComments(home, reportPath).sends.estimate.receivedAt).toBe(new Date(0).toISOString());
+  });
+
+  test("a send taken before it is marked as sent still shows when the AI took it", () => {
+    comment(REPORT, "two parts", "x");
+    const { updated } = commentsToSend({ home, reportPath, index: indexOf(REPORT), target: "estimate" });
+    markSent({ home, reportPath, target: "estimate", sendId: "s1", at: "t1", updated });
+    markReceived({ home, reportPath, target: "estimate", sendId: "s2", at: "t2", now: new Date(0) });
+    markSent({ home, reportPath, target: "estimate", sendId: "s2", at: "t2", updated });
+    const data = readComments(home, reportPath);
+    expect(data.sends.estimate).toEqual({ id: "s2", at: "t2", receivedAt: new Date(0).toISOString() });
+    expect(data.comments[0].sentTo.estimate).toBe("t1");
+  });
+
+  test("the first send to a name, taken before it is marked as sent", () => {
+    comment(REPORT, "two parts", "x");
+    const { updated } = commentsToSend({ home, reportPath, index: indexOf(REPORT), target: "estimate" });
+    markReceived({ home, reportPath, target: "estimate", sendId: "s1", at: "t1", now: new Date(0) });
+    markSent({ home, reportPath, target: "estimate", sendId: "s1", at: "t1", updated });
+    const data = readComments(home, reportPath);
+    expect(data.sends.estimate).toEqual({ id: "s1", at: "t1", receivedAt: new Date(0).toISOString() });
+    expect(data.comments[0].sentTo.estimate).toBe("t1");
+  });
+
+  test("a send marked as sent and then taken", () => {
+    comment(REPORT, "two parts", "x");
+    const { updated } = commentsToSend({ home, reportPath, index: indexOf(REPORT), target: "estimate" });
+    markSent({ home, reportPath, target: "estimate", sendId: "s1", at: "t1", updated });
+    markReceived({ home, reportPath, target: "estimate", sendId: "s1", at: "t1", now: new Date(0) });
+    expect(readComments(home, reportPath).sends.estimate).toEqual({ id: "s1", at: "t1", receivedAt: new Date(0).toISOString() });
   });
 });

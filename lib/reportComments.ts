@@ -227,21 +227,26 @@ export function commentsToSend(params: { home: string; reportPath: string; index
   return { comments, updated };
 }
 
-// After the send reached the outbox: the comments sent (unless their text changed meanwhile) get the send mark
+// `wait` / `watch` may take the send before markSent runs (it polls every 300 ms), so whichever of markSent and
+// markReceived comes second keeps what the first wrote
 export function markSent(params: { home: string; reportPath: string; target: string; sendId: string; at: string; updated: Map<string, string> }): void {
   changeComments(params.home, params.reportPath, (data) => {
     for (const comment of data.comments) {
       // A comment sent before keeps its first time, so the user can tell what this send added
       if (params.updated.get(comment.id) === comment.updated) comment.sentTo[params.target] ??= params.at;
     }
-    data.sends[params.target] = { id: params.sendId, at: params.at };
+    const before = data.sends[params.target];
+    const receivedAt = before?.id === params.sendId ? before.receivedAt : undefined;
+    data.sends[params.target] = { id: params.sendId, at: params.at, ...(receivedAt === undefined ? {} : { receivedAt }) };
   });
 }
 
-// `wait` / `watch` handed the send to the AI
-export function markReceived(params: { home: string; reportPath: string; target: string; sendId: string; now?: Date }): void {
+// at: when the send was made. A send older than the one recorded is not the latest and is not noted
+export function markReceived(params: { home: string; reportPath: string; target: string; sendId: string; at: string; now?: Date }): void {
   changeComments(params.home, params.reportPath, (data) => {
     const send = data.sends[params.target];
-    if (send !== undefined && send.id === params.sendId) send.receivedAt = (params.now ?? new Date()).toISOString();
+    const receivedAt = (params.now ?? new Date()).toISOString();
+    if (send !== undefined && send.id === params.sendId) send.receivedAt = receivedAt;
+    else if (send === undefined || send.at < params.at) data.sends[params.target] = { id: params.sendId, at: params.at, receivedAt };
   });
 }

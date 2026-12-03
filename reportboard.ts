@@ -177,9 +177,11 @@ export function upgradeLegacySend(instruction: string): string {
 // loses the sign, never the send
 function noteReceived(instruction: string): void {
   try {
-    const { id, target, file, comments } = JSON.parse(instruction) as { id?: unknown; target?: unknown; file?: unknown; comments?: unknown };
-    if (typeof id !== "string" || typeof target !== "string" || typeof file !== "string" || !Array.isArray(comments)) return;
-    markReceived({ home: HOME, reportPath: file, target, sendId: id });
+    const { id, target, file, comments, sentAt, legacySection } = JSON.parse(instruction) as Record<string, unknown>;
+    // A send from the old "AI と直す" has no place in the comments file
+    if (legacySection !== undefined) return;
+    if (typeof id !== "string" || typeof target !== "string" || typeof file !== "string" || !Array.isArray(comments) || typeof sentAt !== "string") return;
+    markReceived({ home: HOME, reportPath: file, target, sendId: id, at: sentAt });
   } catch (error) {
     console.error(`could not note that the AI took the send: ${(error as Error).message}`);
   }
