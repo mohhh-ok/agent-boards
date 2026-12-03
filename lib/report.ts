@@ -94,7 +94,7 @@ export function renderReport(markdown: string, options: { baseDir: string }): Re
             return (
               `<li id="${id}" class="ledger-row${body === "" ? " is-short" : ""}"${row.src} data-row="${escapeHtml(rowName)}">` +
               `<div class="ledger-value"${head}><span class="ledger-num">${escapeHtml(row.num)}</span>` +
-              (row.unit === "" ? "" : `<span class="ledger-unit">${escapeHtml(row.unit)}</span>`) +
+              (row.unit === "" ? "" : ` <span class="ledger-unit">${escapeHtml(row.unit)}</span>`) +
               `<span class="bar" aria-hidden="true"><span style="width:${(ratio * 100).toFixed(1)}%"></span></span></div>` +
               `<div class="ledger-name"${head}>${name}</div>${body}</li>`
             );

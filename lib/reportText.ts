@@ -117,6 +117,28 @@ export function linesOf(index: ReportIndex, start: number, end: number): { line:
   return { line, endLine: endLine === null || line === null ? endLine ?? line : Math.max(line, endLine) };
 }
 
+// The text of [start, end) as a person reads it. Blocks and table cells written back to back in the HTML (a heading
+// and the table under it, the cells of a row) have nothing between them in the report's text: a line break goes
+// between blocks and a space between cells, where no whitespace is
+export function readableText(index: ReportIndex, start: number, end: number): string {
+  const breaks = new Map<number, string>();
+  for (const cell of index.cells) if (cell.start > start && cell.start < end) breaks.set(cell.start, " ");
+  for (const block of index.blocks) {
+    if (block.start <= start || block.start >= end) continue;
+    // A row starts where its first cell does; the row is the longer block there
+    const cell = index.cells.find((c) => c.start === block.start);
+    if (cell === undefined || block.end > cell.end) breaks.set(block.start, "\n");
+  }
+  let out = "";
+  let from = start;
+  for (const at of [...breaks.keys()].sort((a, b) => a - b)) {
+    out += index.text.slice(from, at);
+    if (!/\s$/.test(out)) out += breaks.get(at);
+    from = at;
+  }
+  return out + index.text.slice(from, end);
+}
+
 // The nearest heading the position is in or after (level 0 and "" before the first one), and the breakdown row it is in
 export function sectionAt(index: ReportIndex, offset: number): { level: number; heading: string; row?: string } {
   let heading: HeadingPlace | null = null;

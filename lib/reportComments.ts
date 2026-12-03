@@ -3,7 +3,7 @@
 // version on screen and the version on disk at send time follow the same rules (docs/design.md "付け直しの探し方").
 import { createRequire } from "node:module";
 import { changeComments, newCommentId, readComments, type CommentFile, type CommentPlace, type StoredComment } from "./comments.ts";
-import { linesOf, sectionAt, type ReportIndex, type Span } from "./reportText.ts";
+import { linesOf, readableText, sectionAt, type ReportIndex, type Span } from "./reportText.ts";
 
 type Anchor = { quote: string; prefix: string; suffix: string; start?: number };
 type AnchorApi = {
@@ -114,7 +114,7 @@ export function placeComments(params: { home: string; reportPath: string; index:
     if (next.quote !== comment.quote || next.prefix !== comment.prefix || next.suffix !== comment.suffix || found.start !== comment.start || originalQuote !== comment.originalQuote) {
       moved.set(comment.id, { ...next, start: found.start, ...(originalQuote === undefined ? {} : { originalQuote }), updated: comment.updated });
     }
-    return { ...shown, start: found.start, end: found.end, lost: false, quote: next.quote, originalQuote: originalQuote ?? null };
+    return { ...shown, start: found.start, end: found.end, lost: false, quote: readableText(index, found.start, found.end), originalQuote: originalQuote ?? null };
   });
   if (moved.size > 0) {
     try {
@@ -222,7 +222,7 @@ export function commentsToSend(params: { home: string; reportPath: string; index
     updated.set(p.id, stored.updated);
     const sentBefore = stored.sentTo[params.target] !== undefined;
     if (p.lost || p.start === null || p.end === null) return { id: p.id, section: null, line: null, endLine: null, quote: visibleQuote(p.quote), comment: stored.body, lost: true, sentBefore };
-    return { id: p.id, section: sectionAt(params.index, p.start), ...linesOf(params.index, p.start, p.end), quote: visibleQuote(params.index.text.slice(p.start, p.end)), comment: stored.body, sentBefore };
+    return { id: p.id, section: sectionAt(params.index, p.start), ...linesOf(params.index, p.start, p.end), quote: visibleQuote(readableText(params.index, p.start, p.end)), comment: stored.body, sentBefore };
   });
   return { comments, updated };
 }

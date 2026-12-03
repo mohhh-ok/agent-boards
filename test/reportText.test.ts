@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderReport } from "../lib/report.ts";
-import { decodeEntities, linesOf, sectionAt } from "../lib/reportText.ts";
+import { decodeEntities, linesOf, readableText, sectionAt } from "../lib/reportText.ts";
 
 const REPORT = [
   "# Estimate", // 1
@@ -80,6 +80,25 @@ describe("lines of a selection", () => {
     const end = select("second line of the intro").end;
     const { start } = select("Breakdown");
     expect(linesOf(index, end + 1, start + 3)).toEqual({ line: 6, endLine: 6 });
+  });
+});
+
+describe("readable text of a selection", () => {
+  test("cells of a row are apart, rows and blocks on lines of their own", () => {
+    const from = select("Item").start;
+    const to = select("4.5", 1).end;
+    expect(readableText(index, from, to).replace(/\s*\n\s*/g, "\n")).toBe("Item Days\nScreens 4.5");
+  });
+
+  test("a heading and the block under it are apart", () => {
+    const from = select("Breakdown").start;
+    const to = select("Camera check").end;
+    expect(readableText(index, from, to).replace(/\s+/g, " ")).toMatch(/^Breakdown — 51 days 4\.5 /);
+  });
+
+  test("text within one block is as it is", () => {
+    const { start, end } = select("splits into two");
+    expect(readableText(index, start, end)).toBe("splits into two");
   });
 });
 

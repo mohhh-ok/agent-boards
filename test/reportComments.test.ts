@@ -77,7 +77,7 @@ describe("placing comments after the report is rewritten", () => {
     const next = REPORT.replace("A. Camera check — 4.5 days", "A. Camera check — 3 days").replace("B. Selfie capture — 9 days", "B. Selfie capture — 8 days").replace("— 51 days", "— 40 days");
     const [c] = placed(next);
     expect(c.lost).toBe(false);
-    expect(c.text).toBe("3days");
+    expect(c.text).toBe("3 days");
     expect(c.originalQuote).toBe("4.5");
   });
 
@@ -157,7 +157,7 @@ describe("what is sent", () => {
     const first = commentsToSend({ home, reportPath, index, target: "estimate" });
     expect(first.comments).toEqual([
       { id: expect.any(String), section: { level: 2, heading: "Breakdown — 51 days", row: "A. Camera check" }, line: 7, endLine: 7, quote: "4.5", comment: "Cut this", sentBefore: false },
-      { id: expect.any(String), section: { level: 2, heading: "Tests" }, line: 14, endLine: 14, quote: "Screens4.5", comment: "?", sentBefore: false },
+      { id: expect.any(String), section: { level: 2, heading: "Tests" }, line: 14, endLine: 14, quote: "Screens 4.5", comment: "?", sentBefore: false },
     ]);
     markSent({ home, reportPath, target: "estimate", sendId: "s1", at: "t1", updated: first.updated });
     const again = commentsToSend({ home, reportPath, index, target: "estimate" });

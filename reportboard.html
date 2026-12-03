@@ -103,9 +103,9 @@
     .comments { grid-column: 3; }
     .toc {
       display: block;
-      position: sticky; top: 45px;
+      position: sticky; top: var(--bar-h, 45px);
       align-self: start;
-      max-height: calc(100vh - 45px);
+      max-height: calc(100vh - var(--bar-h, 45px));
       overflow-y: auto;
       padding: 32px 0 24px;
     }
@@ -136,7 +136,7 @@
     margin: 40px 0 12px; padding-top: 20px;
     border-top: 1px solid var(--line);
     max-width: none;
-    scroll-margin-top: 56px;
+    scroll-margin-top: calc(var(--bar-h, 45px) + 11px);
   }
   .report h3 { font-size: 16px; margin: 28px 0 8px; }
   .report h4 { font-size: 15px; margin: 20px 0 6px; }
@@ -177,7 +177,7 @@
   .bar > span { display: block; height: 100%; background: var(--accent); }
 
   /* ---- ledger: "<name> — <number> <unit>. details" lists ---- */
-  .ledger-tools { scroll-margin-top: 56px; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: -6px 0 4px; }
+  .ledger-tools { scroll-margin-top: calc(var(--bar-h, 45px) + 11px); display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: -6px 0 4px; }
   .ledger-scale { font-size: 14px; color: var(--text); }
   .ledger-scale .qty { font-weight: inherit; }
   .ledger-all { white-space: nowrap; }
@@ -375,7 +375,7 @@
   .lost-comments {
     margin: 0 0 24px; padding: 12px 14px 14px;
     border: 1px solid var(--line); border-radius: 6px; background: var(--warn-bg);
-    scroll-margin-top: 56px;
+    scroll-margin-top: calc(var(--bar-h, 45px) + 11px);
   }
   .lost-comments h2 { margin: 0 0 4px; padding: 0; border: 0; font-size: 15px; color: var(--warn); }
   .lost-comments .lost-hint { font-size: 13px; color: var(--sub); margin: 0 0 10px; max-width: none; }
@@ -735,6 +735,11 @@ new ResizeObserver(() => {
   updateCurrentSection();
   layoutCards();
 }).observe(document.body);
+// The bar grows with the notices under it and wraps in a narrow window; what sticks or scrolls under it follows
+const $topbar = document.querySelector(".topbar");
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--bar-h", `${$topbar.offsetHeight}px`);
+}).observe($topbar);
 let resizeTimer = null;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
@@ -797,6 +802,27 @@ function selectionNow() {
   const quote = reportText.slice(start, end);
   if (quote.trim() === "") return null;
   return { start, end, quote, prefix: reportText.slice(Math.max(0, start - 32), start), suffix: reportText.slice(end, end + 32) };
+}
+
+// The report's text of [start, end) with a break where blocks or cells meet with nothing between them, as
+// readableText in lib/reportText.ts does for the comments the window process sends
+function readableQuote(start, end) {
+  const breaks = new Map();
+  for (const el of $report.querySelectorAll("[data-o]")) {
+    const at = Number(el.dataset.o);
+    if (at <= start || at >= end) continue;
+    const cell = el.tagName === "TD" || el.tagName === "TH";
+    if (!cell || !breaks.has(at)) breaks.set(at, cell ? " " : "\n");
+    else if (!cell) breaks.set(at, "\n");
+  }
+  let out = "";
+  let from = start;
+  for (const at of [...breaks.keys()].sort((a, b) => a - b)) {
+    out += reportText.slice(from, at);
+    if (!/\s$/.test(out)) out += breaks.get(at);
+    from = at;
+  }
+  return out + reportText.slice(from, end);
 }
 
 // Wrap the text of each placed comment in <mark>. Overlapping comments share a mark (data-comments lists them)
@@ -1018,7 +1044,7 @@ function buildDraftCard() {
   card.classList.add("is-active");
   const quote = document.createElement("p");
   quote.className = "comment-quote";
-  quote.textContent = draft.selection.quote.replace(/\s+/g, " ").trim();
+  quote.textContent = readableQuote(draft.selection.start, draft.selection.end).replace(/\s+/g, " ").trim();
   card.append(quote, ...commentForm({
     text: draft.text,
     error: draft.error,
