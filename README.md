@@ -20,7 +20,7 @@ bun install -g github:mohhh-ok/agent-boards
 npx skills add mohhh-ok/agent-boards
 ```
 
-This installs all three commands. The skills in `skills/<command>/SKILL.md` tell your agent how to use each window; they follow the [Agent Skills](https://github.com/anthropics/skills) format.
+This installs all three commands. To update to the latest commit later, run `bun update -g agent-boards`: running the install line again keeps the commit bun recorded the first time. The skills in `skills/<command>/SKILL.md` tell your agent how to use each window; they follow the [Agent Skills](https://github.com/anthropics/skills) format.
 
 ## Development
 
