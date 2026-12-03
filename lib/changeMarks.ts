@@ -9,17 +9,24 @@ import { stampOf, writeFileAtomic } from "./files.ts";
 import { releaseLock, tryLock } from "./lock.ts";
 import { decodeEntities } from "./reportText.ts";
 
-// hashes[i]: the text of block i; parent[i]: the block it sits in, or -1
-export type ChangeBlocks = { html: string; hashes: string[]; parent: number[] };
+// hashes[i]: the text of block i; texts[i]: that text as shown to the user, with cells and lines kept apart;
+// parent[i]: the block it sits in, or -1
+export type ChangeBlocks = { html: string; hashes: string[]; texts: string[]; parent: number[] };
 export type MarkVersion = { n: number; at: string };
+// The text a marked block had in the seen version; null when it was not there. A file written before the texts were
+// kept has no texts and no before: the earlier text is then unknown (left out)
+export type Before = Record<string, string | null>;
 export type MarksFile = {
   file: string;
   seen: string[];
+  // In the order of latest.blocks, or of seen while latest is null
+  texts?: string[];
   // version[i]: the rewrite block i last changed in, 0 when it is as in the seen version
-  latest: { mtimeMs: number; blocks: string[]; version: number[] } | null;
+  latest: { mtimeMs: number; blocks: string[]; version: number[]; before?: Before } | null;
   versions: MarkVersion[];
 };
-export type MarksView = { list: { b: number; v: number }[]; versions: (MarkVersion & { count: number })[] };
+export type MarkEntry = { b: number; v: number; before?: string | null };
+export type MarksView = { list: MarkEntry[]; versions: (MarkVersion & { count: number })[] };
 
 export class UnreadableMarks extends Error {
   constructor(readonly path: string, cause: string) {
@@ -47,19 +54,26 @@ export function changeBlocks(html: string): ChangeBlocks {
   const out: string[] = [];
   const stack: Open[] = [];
   const texts: string[] = [];
+  const shown: string[] = [];
   const parent: number[] = [];
   const openBlocks: number[] = [];
+  const addShown = (text: string) => {
+    for (const b of openBlocks) shown[b] += text;
+  };
   for (const part of html.split(/(<[^>]*>)/)) {
     if (part === "") continue;
     if (!part.startsWith("<")) {
       const text = decodeEntities(part);
       for (const b of openBlocks) texts[b] += text;
+      addShown(stack.some((o) => o.tag === "pre") ? text : text.replace(/\s+/g, " "));
       out.push(part);
       continue;
     }
     const closing = /^<\/([a-zA-Z0-9]+)\s*>$/.exec(part);
     if (closing !== null) {
       const tag = closing[1].toLowerCase();
+      if (tag === "td" || tag === "th") addShown(CELL);
+      else if (LINE_END_TAGS.has(tag)) addShown("\n");
       const at = stack.findLastIndex((o) => o.tag === tag);
       if (at !== -1) {
         for (const open of stack.splice(at)) if (open.block !== -1) openBlocks.splice(openBlocks.indexOf(open.block), 1);
@@ -67,6 +81,7 @@ export function changeBlocks(html: string): ChangeBlocks {
       out.push(part);
       continue;
     }
+    if (/^<br\b/i.test(part)) addShown("\n");
     const opening = /^<([a-zA-Z0-9]+)([\s\S]*?)(\/?)>$/.exec(part);
     if (opening === null) {
       out.push(part);
@@ -85,6 +100,7 @@ export function changeBlocks(html: string): ChangeBlocks {
     if (isBlock) {
       block = texts.length;
       texts.push("");
+      shown.push("");
       parent.push(openBlocks.at(-1) ?? -1);
       openBlocks.push(block);
       out.push(`<${opening[1]}${attrs} data-b="${block}">`);
@@ -92,7 +108,28 @@ export function changeBlocks(html: string): ChangeBlocks {
     stack.push({ tag, block, ledgerBody: /\bclass="[^"]*\bledger-body\b/.test(attrs), thead: tag === "thead" });
   }
   const hashes = texts.map((text) => createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 16));
-  return { html: out.join(""), hashes, parent };
+  return { html: out.join(""), hashes, texts: shown.map(tidyShown), parent };
+}
+
+const CELL = "\u0001";
+const LINE_END_TAGS = new Set(["p", "div", "li", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "dt", "dd"]);
+
+// Cells joined by " │ " and one line per paragraph, so a table row does not read as one run-on word
+function tidyShown(text: string): string {
+  return text
+    .split("\n")
+    .map((line) =>
+      !line.includes(CELL)
+        ? line.replace(/^ (?! )/, "").trimEnd()
+        : line
+        .split(CELL)
+        .map((cell) => cell.trim())
+        .filter((cell, i, cells) => cell !== "" || (i > 0 && i < cells.length - 1))
+        .join(" │ ")
+        .trimEnd(),
+    )
+    .filter((line) => line.trim() !== "")
+    .join("\n");
 }
 
 function readMarks(path: string): MarksFile | null {
@@ -172,13 +209,105 @@ function versionsOf(hashes: string[], data: MarksFile, n: number): number[] {
   });
 }
 
+const ALIGN_MAX_CELLS = 4_000_000;
+
+// match[j]: the block of old that block j of now is the same block as, or -1. The longest common run of texts between
+// the common head and tail; past ALIGN_MAX_CELLS the middle is left to the pairing in order (beforesOf)
+function align(old: string[], now: string[]): number[] {
+  const match = now.map(() => -1);
+  let head = 0;
+  while (head < old.length && head < now.length && old[head] === now[head]) match[head] = head++;
+  let tail = 0;
+  while (tail < old.length - head && tail < now.length - head && old[old.length - 1 - tail] === now[now.length - 1 - tail]) {
+    match[now.length - 1 - tail] = old.length - 1 - tail;
+    tail++;
+  }
+  const rows = old.length - head - tail;
+  const cols = now.length - head - tail;
+  if (rows === 0 || cols === 0 || rows * cols > ALIGN_MAX_CELLS) return match;
+  const width = cols + 1;
+  const lcs = new Uint16Array((rows + 1) * width);
+  for (let i = rows - 1; i >= 0; i--) {
+    for (let j = cols - 1; j >= 0; j--) {
+      lcs[i * width + j] = old[head + i] === now[head + j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
+    }
+  }
+  for (let i = 0, j = 0; i < rows && j < cols; ) {
+    if (old[head + i] === now[head + j]) {
+      match[head + j] = head + i;
+      i++;
+      j++;
+    } else if (lcs[(i + 1) * width + j] >= lcs[i * width + j + 1]) i++;
+    else j++;
+  }
+  return match;
+}
+
+// The earlier text of each marked block: what the block it came from had in the seen version. A block that is the
+// same as one of the last recorded version takes that one's; a block moved takes the one with its text; a block
+// rewritten takes the one it stands in place of, in order between the blocks that stayed; any other is new (null).
+// dropRead: a block read since has its earlier text in texts, not in the before kept for taking the read back
+function beforesOf(hashes: string[], version: number[], data: MarksFile, dropRead: boolean): Before {
+  const oldBlocks = data.latest?.blocks ?? data.seen;
+  const oldVersion = data.latest?.version ?? oldBlocks.map(() => 0);
+  const oldBefore = data.latest?.before ?? {};
+  const oldTexts = data.texts?.length === oldBlocks.length ? data.texts : null;
+  const beforeOf = (i: number): string | null | undefined => {
+    if (Object.hasOwn(oldBefore, String(i)) && (oldVersion[i] > 0 || !dropRead)) return oldBefore[String(i)];
+    return oldVersion[i] === 0 ? oldTexts?.[i] : undefined;
+  };
+  const match = align(oldBlocks, hashes);
+  const used = new Set(match.filter((i) => i !== -1));
+  const anchors = new Set<number>();
+  match.forEach((i, j) => {
+    if (i !== -1) anchors.add(j);
+  });
+  const moved = new Map<string, number[]>();
+  oldBlocks.forEach((h, i) => {
+    if (!used.has(i)) moved.set(h, [...(moved.get(h) ?? []), i]);
+  });
+  hashes.forEach((h, j) => {
+    if (match[j] !== -1) return;
+    const i = moved.get(h)?.shift();
+    if (i === undefined) return;
+    match[j] = i;
+    used.add(i);
+  });
+  let lastOld = -1;
+  let gap: number[] = [];
+  const pairGap = (untilOld: number) => {
+    const olds: number[] = [];
+    for (let i = lastOld + 1; i < untilOld; i++) if (!used.has(i)) olds.push(i);
+    gap.forEach((j, k) => {
+      if (k < olds.length) match[j] = olds[k];
+    });
+    gap = [];
+  };
+  hashes.forEach((_, j) => {
+    if (anchors.has(j)) {
+      pairGap(match[j]);
+      lastOld = match[j];
+    } else if (match[j] === -1) gap.push(j);
+  });
+  pairGap(oldBlocks.length);
+  const before: Before = {};
+  version.forEach((v, j) => {
+    if (v === 0) return;
+    const text = match[j] === -1 ? null : beforeOf(match[j]);
+    if (text !== undefined) before[String(j)] = text;
+  });
+  return before;
+}
+
 // Only the innermost changed block is marked: a list item whose nested item changed has changed text too
-function view(blocks: ChangeBlocks, version: number[], versions: MarkVersion[]): MarksView {
+function view(blocks: ChangeBlocks, version: number[], versions: MarkVersion[], before: Before = {}): MarksView {
   const hasChangedChild = new Set<number>();
   version.forEach((v, i) => {
     if (v > 0 && blocks.parent[i] !== -1) for (let p = blocks.parent[i]; p !== -1; p = blocks.parent[p]) hasChangedChild.add(p);
   });
-  const list = version.flatMap((v, b) => (v > 0 && !hasChangedChild.has(b) ? [{ b, v }] : []));
+  const list = version.flatMap((v, b): MarkEntry[] =>
+    v > 0 && !hasChangedChild.has(b) ? [Object.hasOwn(before, String(b)) ? { b, v, before: before[String(b)] } : { b, v }] : [],
+  );
   return { list, versions: versions.map((ver) => ({ ...ver, count: list.filter((m) => m.v === ver.n).length })) };
 }
 
@@ -190,21 +319,26 @@ export function recordMarks(params: { home: string; reportPath: string; blocks: 
   return withLock(path, () => {
     const data = readMarks(path);
     if (data === null) {
-      writeMarks(path, { file: reportPath, seen: blocks.hashes, latest: null, versions: [] });
+      writeMarks(path, { file: reportPath, seen: blocks.hashes, texts: blocks.texts, latest: null, versions: [] });
       return view(blocks, blocks.hashes.map(() => 0), []);
     }
     const base = data.latest?.blocks ?? data.seen;
     if (sameBlocks(base, blocks.hashes)) {
-      const version = data.latest === null ? blocks.hashes.map(() => 0) : versionsOf(blocks.hashes, data, 0);
-      return view(blocks, version, data.versions);
+      if (data.latest === null) return view(blocks, blocks.hashes.map(() => 0), data.versions);
+      const version = versionsOf(blocks.hashes, data, 0);
+      return view(blocks, version, data.versions, beforesOf(blocks.hashes, version, data, false));
     }
     // Shown until the next poll brings the newer file: its new text goes under the latest version, nothing is written
-    if (data.latest !== null && mtimeMs < data.latest.mtimeMs) return view(blocks, versionsOf(blocks.hashes, data, data.versions.length), data.versions);
+    if (data.latest !== null && mtimeMs < data.latest.mtimeMs) {
+      const version = versionsOf(blocks.hashes, data, data.versions.length);
+      return view(blocks, version, data.versions, beforesOf(blocks.hashes, version, data, true));
+    }
     const n = data.versions.length + 1;
     const version = versionsOf(blocks.hashes, data, n);
+    const before = beforesOf(blocks.hashes, version, data, true);
     const versions = [...data.versions, { n, at: new Date(mtimeMs).toISOString() }];
-    writeMarks(path, { ...data, file: reportPath, latest: { mtimeMs, blocks: blocks.hashes, version }, versions });
-    return view(blocks, version, versions);
+    writeMarks(path, { ...data, file: reportPath, texts: blocks.texts, latest: { mtimeMs, blocks: blocks.hashes, version, before }, versions });
+    return view(blocks, version, versions, before);
   });
 }
 
@@ -214,7 +348,7 @@ export function clearMarks(params: { home: string; reportPath: string; blocks: C
   const path = marksPath(home, reportPath);
   return withLock(path, () => {
     readMarks(path);
-    writeMarks(path, { file: reportPath, seen: blocks.hashes, latest: null, versions: [] });
+    writeMarks(path, { file: reportPath, seen: blocks.hashes, texts: blocks.texts, latest: null, versions: [] });
     return view(blocks, blocks.hashes.map(() => 0), []);
   });
 }
@@ -231,6 +365,8 @@ export function readMark(params: { home: string; reportPath: string; blocks: Cha
     const data = readMarks(path);
     if (data === null || data.latest === null || !sameBlocks(data.latest.blocks, blocks.hashes)) throw new MarksMoved();
     const version = versionsOf(blocks.hashes, data, 0);
+    // Kept for the read blocks too, so "Undo" brings their earlier text back with the mark
+    const before = beforesOf(blocks.hashes, version, data, false);
     const seen = [...data.seen];
     const read = (i: number) => {
       if (version[i] === 0) return;
@@ -250,8 +386,8 @@ export function readMark(params: { home: string; reportPath: string; blocks: Cha
     for (let p = blocks.parent[b]; p !== -1; p = blocks.parent[p]) {
       if (!version.some((v, i) => v > 0 && inside(i, p))) readOne(p);
     }
-    writeMarks(path, { ...data, file: reportPath, seen, latest: { ...data.latest, blocks: blocks.hashes, version } });
-    return { ...view(blocks, version, data.versions), undo: undone };
+    writeMarks(path, { ...data, file: reportPath, seen, texts: blocks.texts, latest: { ...data.latest, blocks: blocks.hashes, version, before } });
+    return { ...view(blocks, version, data.versions, before), undo: undone };
   });
 }
 
@@ -276,8 +412,9 @@ export function unreadMark(params: { home: string; reportPath: string; blocks: C
       seen.splice(at, 1);
       version[i] = v;
     }
-    writeMarks(path, { ...data, file: reportPath, seen, latest: { ...data.latest, blocks: blocks.hashes, version } });
-    return view(blocks, version, data.versions);
+    const before = beforesOf(blocks.hashes, version, data, false);
+    writeMarks(path, { ...data, file: reportPath, seen, texts: blocks.texts, latest: { ...data.latest, blocks: blocks.hashes, version, before } });
+    return view(blocks, version, data.versions, before);
   });
 }
 

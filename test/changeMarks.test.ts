@@ -211,6 +211,79 @@ describe("Read on one mark", () => {
   });
 });
 
+// docs/design.md "印に前の文を出す" and "合否（前の文）"
+describe("the earlier text of a mark", () => {
+  const beforeOf = (shown: { marked: string[]; view: { list: { before?: string | null }[] } }, text: string) => {
+    const entry = shown.view.list[shown.marked.findIndex((m) => m.startsWith(text))];
+    return entry === undefined ? "no mark" : Object.hasOwn(entry, "before") ? entry.before : "unknown";
+  };
+
+  test("A → B: the text in A; a block added is null; B → C keeps A's text; opened again, the same", () => {
+    const ctx = setup();
+    show(ctx, A);
+    const b = show(ctx, B.replace("Gamma.", "Gamma.\n\nDelta."));
+    expect(beforeOf(b, "Beta changed.")).toBe("Beta.");
+    expect(beforeOf(b, "Delta.")).toBe(null);
+    const c = show(ctx, B.replace("Gamma.", "Gamma.\n\nDelta.").replace("Beta changed.", "Beta again."));
+    expect(beforeOf(c, "Beta again.")).toBe("Beta.");
+    expect(beforeOf(c, "Delta.")).toBe(null);
+    const reopened = show(ctx, B.replace("Gamma.", "Gamma.\n\nDelta.").replace("Beta changed.", "Beta again."), clock);
+    expect(reopened.view.list).toEqual(c.view.list);
+  });
+
+  test("after Read, a rewrite shows the text at the time of the Read; Undo brings the earlier text back", () => {
+    const ctx = setup();
+    show(ctx, A);
+    const b = show(ctx, B);
+    const { undo } = readMark({ ...ctx, blocks: b.blocks, b: b.view.list[0].b });
+    expect(beforeOf({ marked: b.marked, view: unreadMark({ ...ctx, blocks: b.blocks, undo }) }, "Beta changed.")).toBe("Beta.");
+    readMark({ ...ctx, blocks: b.blocks, b: b.view.list[0].b });
+    expect(beforeOf(show(ctx, B.replace("Beta changed.", "Beta third.")), "Beta third.")).toBe("Beta changed.");
+  });
+
+  test("after clearing, the earlier text is the text at the time of clearing", () => {
+    const ctx = setup();
+    show(ctx, A);
+    const b = show(ctx, B);
+    clearMarks({ ...ctx, blocks: b.blocks });
+    expect(beforeOf(show(ctx, C), "Alpha changed.")).toBe("Alpha.");
+  });
+
+  test("a paragraph added above does not shift the earlier text of the one rewritten below it", () => {
+    const ctx = setup();
+    show(ctx, A);
+    const next = show(ctx, A.replace("Alpha.", "New one.\n\nNew two.\n\nAlpha.").replace("Gamma.", "Gamma changed."));
+    expect(beforeOf(next, "Gamma changed.")).toBe("Gamma.");
+    expect(beforeOf(next, "New one.")).toBe(null);
+    expect(beforeOf(next, "New two.")).toBe(null);
+  });
+
+  test("a table row, a breakdown row and a heading show their earlier text with the cells and lines apart", () => {
+    const ctx = setup();
+    const T = "# Plan\n\n| Item | Days |\n| - | - |\n| Camera | 2 |\n\n- A. Camera — 4.5 人日。Setup 0.5\n- B. Selfie — 9 人日\n";
+    show(ctx, T);
+    const next = show(ctx, T.replace("# Plan", "# Plan v2").replace("| Camera | 2 |", "| Camera | 3 |").replace("4.5 人日。Setup 0.5", "5 人日。Setup 1"));
+    expect(beforeOf(next, "Plan v2")).toBe("Plan");
+    expect(beforeOf(next, "Camera3")).toBe("Camera │ 2");
+    expect(beforeOf(next, "5 人日")).toBe("4.5 人日\nA. Camera\nSetup 0.5");
+  });
+
+  test("a marks file written before the texts were kept: no earlier text, nothing breaks, and later rewrites have it", () => {
+    const ctx = setup();
+    show(ctx, A);
+    const path = marksPath(ctx.home, ctx.reportPath);
+    const old = JSON.parse(readFileSync(path, "utf8"));
+    delete old.texts;
+    writeFileSync(path, JSON.stringify(old));
+    const b = show(ctx, B.replace("Gamma.", "Gamma.\n\nDelta."));
+    expect(beforeOf(b, "Beta changed.")).toBe("unknown");
+    expect(beforeOf(b, "Delta.")).toBe(null);
+    const c = show(ctx, B.replace("Gamma.", "Gamma.\n\nDelta.").replace("Alpha.", "Alpha changed."));
+    expect(beforeOf(c, "Alpha changed.")).toBe("Alpha.");
+    expect(beforeOf(c, "Beta changed.")).toBe("unknown");
+  });
+});
+
 describe("taking back a Read", () => {
   const A4 = "# R\n\nOne.\n\nTwo.\n\nThree.\n";
   const V1 = "# R\n\nOne v1.\n\nTwo.\n\nThree.\n";
