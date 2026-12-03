@@ -2,10 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type HTMLTextAreaElement, Window } from "happy-dom";
+import type { HTMLTextAreaElement } from "happy-dom";
 import { createReportWindow } from "../reportboard.ts";
 import { commentsPath } from "../lib/files.ts";
 import { pageWithScripts } from "../scripts/inline-scripts.ts";
+import { closePageWindows, pageWindow } from "./pageWindow.ts";
 
 // The page script of reportboard.html, run in happy-dom. The bound functions call the window process's own code
 // (createReportWindow) on a real file, with the comments kept in a temporary directory. happy-dom has no layout, so no
@@ -16,12 +17,11 @@ for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPol
   window[name] = async (...args) => JSON.parse(JSON.stringify(window.__api[name](...args) ?? null));
 }
 </script>`;
-const windows: Window[] = [];
 const dirs: string[] = [];
 const outboxes: string[] = [];
 
 afterEach(async () => {
-  for (const window of windows.splice(0)) await window.happyDOM.close();
+  await closePageWindows();
   for (const dir of dirs.splice(0)) {
     chmodSync(dir, 0o700);
     rmSync(dir, { recursive: true, force: true });
@@ -53,11 +53,7 @@ async function openPage(md: string, options: { target?: string | null; same?: { 
   if (target !== null) outboxes.push(join(`/tmp/reportboard-${process.getuid?.() ?? 0}`, "outbox", target));
   const api = createReportWindow({ target, home });
   const logs: string[] = [];
-  const window = new Window({
-    url: "http://localhost/?rid=test&lang=en",
-    settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
-  });
-  windows.push(window);
+  const window = pageWindow();
   (window as unknown as { __api: Record<string, (...a: never[]) => unknown> }).__api = {
     __reportboardLoad: () => api.open(path),
     __reportboardReady: () => null,

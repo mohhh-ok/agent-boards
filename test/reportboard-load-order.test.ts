@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { Window } from "happy-dom";
 import { ownScripts, pageWithScripts } from "../scripts/inline-scripts.ts";
+import { closePageWindows, pageWindow } from "./pageWindow.ts";
 
 // The window loads the page's files as separate scripts, and the page may be drawn between two of them. What the files
 // loaded so far register at the top level and the browser calls without the user doing anything (observers, timers,
@@ -18,10 +18,7 @@ window.ResizeObserver = class {
 };
 </script>`;
 
-const windows: Window[] = [];
-afterEach(async () => {
-  for (const window of windows.splice(0)) await window.happyDOM.close();
-});
+afterEach(closePageWindows);
 
 const files = ownScripts("reportboard.html");
 
@@ -31,11 +28,7 @@ test("the page has its own scripts to load in order", () => {
 
 for (const last of files.slice(0, -1)) {
   test(`loaded up to ${last}, the browser's own calls use only what is loaded`, async () => {
-    const window = new Window({
-      url: "http://localhost/?rid=test&lang=en",
-      settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
-    });
-    windows.push(window);
+    const window = pageWindow();
     const page = pageWithScripts("reportboard.html", { joinOwnScripts: true, ownScriptsUpTo: last });
     window.document.write(page.replace("<script>", `${BEFORE}\n<script>`));
     const w = window as unknown as { __errors: string[]; __resized: (() => void)[] };

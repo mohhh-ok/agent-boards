@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Window } from "happy-dom";
 import { stampOf } from "../lib/files.ts";
 import { changeBlocks } from "../lib/changeMarks.ts";
 import { renderReport } from "../lib/report.ts";
 import { nextRendering } from "../reportboard.ts";
 import { pageWithScripts } from "../scripts/inline-scripts.ts";
+import { closePageWindows, pageWindow } from "./pageWindow.ts";
 
 // A rewritten report reaches the window even when a rendering fails once (docs/design.md "書き換えた版を取りこぼさない")
 
@@ -85,10 +85,7 @@ describe("the window sends a new version until the page shows it", () => {
 // The page, with the window's poll stubbed the same way: it answers with the version on "disk" until the page sends
 // that version back. The first answer is broken, as when rendering fails in the page
 const PAGE = pageWithScripts("reportboard.html", { joinOwnScripts: true });
-const windows: Window[] = [];
-afterEach(async () => {
-  for (const window of windows.splice(0)) await window.happyDOM.close();
-});
+afterEach(closePageWindows);
 
 describe("the page asks again for a version it could not show", () => {
   test("the first rendering of the new version fails, the next poll shows it", async () => {
@@ -128,11 +125,7 @@ window.__reportboardPoll = async (shown) => {
   return { replaceUrl: null, report, renderError: null, comments: null, missing: false, waiting: false };
 };
 </script>`;
-    const window = new Window({
-      url: "http://localhost/?rid=test&lang=en",
-      settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
-    });
-    windows.push(window);
+    const window = pageWindow();
     window.document.write(PAGE.replace("<script>", `${stubs}\n<script>`));
     const w = window as unknown as { __polls: unknown[]; __pageLog: string[] };
     const title = () => window.document.querySelector("#report h1")?.textContent;
