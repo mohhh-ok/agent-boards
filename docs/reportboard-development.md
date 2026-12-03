@@ -5,7 +5,7 @@ Notes for changing the window itself. For usage, see [reportboard.md](reportboar
 ## Files
 
 - `reportboard.ts`: the launcher, `wait` / `watch`, and the window process (`--window`). What the window process does is `createReportWindow({ target, home })`, which the webview window and `scripts/preview-report.ts` both use
-- `reportboard.html`: the page (HTML/CSS/JS, no external dependencies besides `enterKey.js`, the Enter handling shared with textboard). It receives rendered HTML; it does not parse Markdown
+- `reportboard.html`: the page (HTML/CSS/JS, no external dependencies besides `enterKey.js` and `lib/commentCards.js`, shared with textboard). It receives rendered HTML; it does not parse Markdown
 - `lib/report.ts`: Markdown → HTML with `marked`, including the breakdown lists, numeric columns and quantities. Blocks carry `data-src="<first line>-<last line>"` of the Markdown they came from. Tested in `test/report.test.ts`
 - `lib/reportText.ts`: `indexReport(html)` makes the report's text (the HTML without tags, entities decoded: what the page's `textContent` gives), adds `data-o` (the block's offset in that text) to the blocks, and lists the headings, table cells and breakdown rows. From an offset it gives the Markdown line, the section and the row. Tested in `test/reportText.test.ts`
 - `lib/comments.ts`: the comments file per report in `<home>/comments/<sha256 of the report's path>.json`. Every change happens under `<file>.lock` (a directory), so two windows writing at once lose nothing (`test/concurrency.test.ts`). A file that cannot be parsed is never written (`UnreadableComments`)

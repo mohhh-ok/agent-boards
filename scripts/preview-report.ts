@@ -6,9 +6,10 @@
 // "Send to AI" writes to the outbox of --target (default "preview"), so `reportboard wait --target <name>` prints what was sent.
 // The page polls the file like the window does: edit the Markdown to see the reload, the change marks and comments
 // being placed again. See docs/reportboard-development.md "Verifying"
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { resolve } from "node:path";
 import { createReportWindow } from "../reportboard.ts";
+import { pageWithScripts } from "./inline-scripts.ts";
 
 // The bound functions write comments and the outbox. A page from another site open in the same browser could post to
 // 127.0.0.1, and a DNS name rebound to 127.0.0.1 could read the answers: only this server's own page may call them.
@@ -56,11 +57,7 @@ for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPol
   window[name] = async (...args) => (await fetch("/bind/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) })).json();
 }
 </script>`;
-  const enterKey = readFileSync(resolve(import.meta.dir, "../enterKey.js"), "utf8");
-  const page = () =>
-    readFileSync(resolve(import.meta.dir, "../reportboard.html"), "utf8")
-      .replace('<script src="enterKey.js"></script>', () => `<script>${enterKey}</script>`)
-      .replace("<script>", `${stubs}\n<script>`);
+  const page = () => pageWithScripts("reportboard.html").replace("<script>", `${stubs}\n<script>`);
 
   const binds: Record<string, (...a: never[]) => unknown> = {
     __reportboardLoad: () => {

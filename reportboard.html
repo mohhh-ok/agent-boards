@@ -467,6 +467,7 @@
 </div>
 <button type="button" class="comment-start" id="comment-start" hidden></button>
 <script src="enterKey.js"></script>
+<script src="lib/commentCards.js"></script>
 <script>
 "use strict";
 const STRINGS = {
@@ -1131,8 +1132,7 @@ function buildDraftCard() {
   return card;
 }
 
-// The box to write or change a comment in. Enter saves, Shift+Enter starts a new line, the Enter that confirms IME
-// input does not save (enterKey.js), Esc cancels. Clicking elsewhere keeps what was typed
+// Clicking elsewhere keeps what was typed
 function commentForm({ text, error, onInput, onSave, onCancel }) {
   const box = document.createElement("textarea");
   box.className = "comment-input";
@@ -1140,13 +1140,6 @@ function commentForm({ text, error, onInput, onSave, onCancel }) {
   box.placeholder = T.commentPlaceholder;
   box.value = text;
   box.addEventListener("input", () => onInput(box.value));
-  window.EnterKey.onPlainEnter(box, () => box.value.trim() !== "" && onSave(box.value.trim()));
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onCancel();
-    }
-  });
   const help = document.createElement("p");
   help.className = "comment-help";
   help.textContent = T.commentHelp;
@@ -1160,12 +1153,11 @@ function commentForm({ text, error, onInput, onSave, onCancel }) {
   cancel.type = "button";
   cancel.className = "plain-button";
   cancel.textContent = T.cancel;
-  cancel.addEventListener("click", onCancel);
   const save = document.createElement("button");
   save.type = "button";
   save.className = "primary-button";
   save.textContent = T.save;
-  save.addEventListener("click", () => box.value.trim() !== "" && onSave(box.value.trim()));
+  window.CommentCards.wireCommentInput({ input: box, ok: save, cancel, onSave, onCancel });
   actions.append(cancel, save);
   return [box, help, problem, actions];
 }
@@ -1322,8 +1314,6 @@ function draftTop() {
   return draft.top ?? null;
 }
 
-// Wide windows: the cards are placed level with their text, moved down where they would overlap. The active card
-// gets its own place first, so it sits exactly by its text
 function layoutCards() {
   if (narrow.matches) {
     $cards.style.height = "";
@@ -1336,13 +1326,7 @@ function layoutCards() {
     return { card, want: top === null ? 0 : Math.max(0, top - base) };
   });
   items.sort((a, b) => a.want - b.want);
-  let bottom = 0;
-  for (const item of items) {
-    const top = Math.max(item.want, bottom);
-    item.card.style.top = `${top}px`;
-    bottom = top + item.card.offsetHeight + 8;
-  }
-  $cards.style.height = `${bottom}px`;
+  $cards.style.height = `${window.CommentCards.stackCards(items)}px`;
 }
 
 const showLost = () => {

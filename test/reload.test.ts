@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Window } from "happy-dom";
 import { renderReport } from "../lib/report.ts";
 import { nextRendering } from "../reportboard.ts";
+import { pageWithScripts } from "../scripts/inline-scripts.ts";
 
 // A rewritten report reaches the window even when a rendering fails once (docs/design.md "書き換えた版を取りこぼさない")
 
@@ -86,8 +87,7 @@ describe("the window sends a new version until the page shows it", () => {
 
 // The page, with the window's poll stubbed the same way: it answers with the version on "disk" until the page sends
 // that version back. The first answer is broken, as when rendering fails in the page
-const ENTER_KEY = readFileSync(resolve(import.meta.dir, "../enterKey.js"), "utf8");
-const PAGE = readFileSync(resolve(import.meta.dir, "../reportboard.html"), "utf8").replace('<script src="enterKey.js"></script>', () => `<script>${ENTER_KEY}</script>`);
+const PAGE = pageWithScripts("reportboard.html");
 const windows: Window[] = [];
 afterEach(async () => {
   for (const window of windows.splice(0)) await window.happyDOM.close();

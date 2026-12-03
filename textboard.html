@@ -2,7 +2,7 @@
 <!--
   textboard.html — a window where the user edits a text file (mostly Markdown or plain text) directly, comments on any
   passage, and sends instructions to the AI (the calling agent). No build step and no external dependencies
-  (it only loads lib/anchor.js and enterKey.js from this repository).
+  (it only loads lib/anchor.js, enterKey.js and lib/commentCards.js from this repository).
 
   - The text is edited as is in a textarea. A #mirror with the same typesetting sits behind it and highlights the commented ranges
   - Reading and writing files and sending instructions go through the __textboard* functions that textboard.ts injects with webview.bind
@@ -369,6 +369,7 @@
 </footer>
 <script src="lib/anchor.js"></script>
 <script src="enterKey.js"></script>
+<script src="lib/commentCards.js"></script>
 <script>
 (function () {
   "use strict";
@@ -703,12 +704,9 @@
   var layoutEntries = [];
   function layoutCards() {
     var lostHeight = lostEl.offsetHeight ? lostEl.offsetHeight + 16 : 0;
-    var bottom = 0;
-    layoutEntries.forEach(function (e) {
-      var top = Math.max(e.top - lostHeight, bottom);
-      e.card.style.top = top + "px";
-      bottom = top + e.card.offsetHeight + 8;
-    });
+    var bottom = window.CommentCards.stackCards(layoutEntries.map(function (e) {
+      return { card: e.card, want: e.top - lostHeight };
+    }));
     cardsEl.style.minHeight = bottom + "px";
   }
 
@@ -845,7 +843,6 @@
     return card;
   }
 
-  // The input for a new comment. Enter confirms, Esc cancels
   function buildEditor(value, okLabel, onOk, onCancel) {
     var box = document.createElement("div");
     box.className = "compose";
@@ -854,23 +851,15 @@
     ta.placeholder = S.commentPlaceholder;
     if (state.focusEditorOnce) ta.setAttribute("data-autofocus", "");
     ta.addEventListener("input", function () { if (state.draft) state.draft.body = ta.value; });
-    onPlainEnter(ta, function () { if (ta.value.trim()) onOk(ta.value.trim()); });
-    ta.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onCancel();
-      }
-    });
     box.appendChild(ta);
     var actions = document.createElement("div");
     actions.className = "edit-actions";
     var ok = document.createElement("button");
     ok.className = "primary";
     ok.textContent = okLabel;
-    ok.addEventListener("click", function () { if (ta.value.trim()) onOk(ta.value.trim()); });
     var cancel = document.createElement("button");
     cancel.textContent = S.cancel;
-    cancel.addEventListener("click", onCancel);
+    window.CommentCards.wireCommentInput({ input: ta, ok: ok, cancel: cancel, onSave: onOk, onCancel: onCancel });
     var hint = document.createElement("span");
     hint.className = "hint";
     hint.textContent = S.editHint;
