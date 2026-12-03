@@ -483,10 +483,12 @@ module script（`import`/`export`）にしない理由: `file://` のページ�
 
 **`scripts/inline-scripts.ts`（テストと preview）**: 2 つ足す。
 
-1. `<link rel="stylesheet" href="…">` を `<style>…</style>` に書き換える（今は拾わない）
-2. `reportboard/` の下の `<script src>` が続く所は、中身を繋げて 1 つの `<script>` にする。happy-dom（bun test のページテスト）は script を 1 本ずつ関数で包んで動かすので（`happy-dom/lib/javascript/JavaScriptCompiler.js` の `compile` が `(function anonymous($happy_dom) {` で包む。試すと、前の script の `const` が後の script から `undefined` になった）、別々の `<script>` のままだと共有の状態が見えない。繋げると今の 1 本の `<script>` と同じ中身になる。`lib/` などの共有の script（自分で `window.X` に出す物）は今までどおり 1 本ずつ
+1. `<link rel="stylesheet" href="…">` を `<style>…</style>` に書き換える（今は拾わない）。いつも行う
+2. 呼ぶ側が指定したディレクトリ（`pageWithScripts(page, { joinScriptsIn: "reportboard/" })` の形。名前は実装で決める）の下の `<script src>` が続く所を、中身を繋げて 1 つの `<script>` にする。指定しなければ今までどおり 1 本ずつ別の `<script>` に書き込む。ディレクトリを道具の中で決め打ちしないので、textboard を分けたときも同じ引数で使える
 
-このため preview は繋げた形で動き、窓とは読み方が違う。窓と同じ別々の読み方は、下の比べで `file://` から直接開いて確かめる。
+繋げるのは happy-dom（bun test のページテスト `test/reportboard-page.test.ts`・`test/reload.test.ts`）の呼び出しだけ。happy-dom は script を 1 本ずつ関数で包んで動かすので（`happy-dom/lib/javascript/JavaScriptCompiler.js` の `compile` が `(function anonymous($happy_dom) {` で包む。試すと、前の script の `const` が後の script から `undefined` になった）、別々の `<script>` のままだと共有の状態が見えない。繋げると今の 1 本の `<script>` と同じ中身になる。
+
+preview（`scripts/preview-report.ts`）は繋げずに、窓と同じく別々の `<script>` のまま動かす（親セッションの判断）。preview は人が窓と同じ動きを確かめる道具で、読み方が窓と違うと片方だけで起きる違い（1 本の script で例外が出たとき、別々なら後の script は動き、繋げると全部止まる）を見落とすため。preview は本物のブラウザなので、別々のインラインの script でもトップレベルの `const`・`let`・`function` は共有される。
 
 **テストの直し**: `test/enterKey.test.ts` と `test/commentCards.test.ts` は `reportboard.html` の文字列に Enter の処理や `offsetHeight + 8` が無いことを見ている。ページの JavaScript が `reportboard/` へ移ると、この検査は何も見なくなる。HTML と `reportboard/*.js` を合わせた文字列を見るように直す（`<script src="enterKey.js">` が `lib/commentCards.js` の前にあることの検査は HTML のまま）。
 
@@ -494,7 +496,7 @@ module script（`import`/`export`）にしない理由: `file://` のページ�
 
 **比べ方**: 分ける前（main の 5f20390 を `/tmp/agent-boards/` に worktree で出す）と後で、同じ手順を headless WebKit（Playwright）で流す。
 
-- 開き方は 2 つ: (a) `scripts/preview-report.ts`（http、まとめた 1 枚）。(b) `reportboard.html` を `file://` で直接開き、窓が bind する関数を Playwright の `exposeFunction` で preview の `/bind/…` に繋ぐ（窓と同じく別々のファイルを読む）
+- 開き方は 2 つ: (a) `scripts/preview-report.ts`（http、script と CSS を書き込んだ 1 枚。script は別々のまま）。(b) `reportboard.html` を `file://` で直接開き、窓が bind する関数を Playwright の `exposeFunction` で preview の `/bind/…` に繋ぐ（窓と同じく別々のファイルを読む）
 - 報告書は同じ内容のコピーを前と後で別々に用意し、コメントの置き場（`REPORTBOARD_HOME` 相当の `--home`）も別々にする
 - 手順: 開く → 文を選んでコメントを付ける → もう 1 件付けて直す → 報告書を書き換えて印を出す（2 版）→ 凡例で版を押して飛ぶ → 印の版の番号を押して前の文を開く・閉じる → 「読んだ」→ 取り消し → 「読んだ」→ 印を全部消す → コメントの付いた文を消して場所を失わせ、まとめて消す → 送るパネルを開いて送る
 - 各手順の後に、窓の幅 1280px と 800px（狭い窓のパネル）でスクショと DOM を取る。DOM はコメントの ID・時刻・`rid` などのランダムな値と時刻の文字を決まった印に置き換えてから比べる。スクショは画素で比べ、違えば差の画像を残す
