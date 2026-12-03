@@ -17,7 +17,6 @@ const anchorApi = createRequire(import.meta.url)("./anchor.js") as AnchorApi;
 // "4.5" can be anywhere in a report)
 const STRONG_CONTEXT = 4;
 
-// What the page gets for each comment. sentAt: when it was sent to this window's name
 export type PlacedComment = {
   id: string;
   start: number | null;
@@ -56,7 +55,6 @@ export function placeOf(index: ReportIndex, start: number): CommentPlace {
   return { heading, kind: null };
 }
 
-// The text of the same place in this version of the report, trimmed
 function findPlace(index: ReportIndex, place: CommentPlace): Span | null {
   const trimmed = (span: Span): Span | null => {
     const text = index.text.slice(span.start, span.end);
@@ -85,8 +83,6 @@ function findPlace(index: ReportIndex, place: CommentPlace): Span | null {
   return null;
 }
 
-// Where a comment sits in this version: by its quote and context, then the span between its context, then the place
-// it was made in, then its quote alone. how says which, and whether its text is the one first selected
 export function locateComment(index: ReportIndex, comment: Pick<StoredComment, "quote" | "prefix" | "suffix" | "start" | "place">): (Span & { how: "quote" | "between" | "place" | "weak" }) | null {
   const anchor = { quote: comment.quote, prefix: comment.prefix, suffix: comment.suffix, start: comment.start };
   const quote = anchorApi.bestQuote(index.text, anchor);
@@ -100,8 +96,8 @@ export function locateComment(index: ReportIndex, comment: Pick<StoredComment, "
   return null;
 }
 
-// The comments as the page shows them, in the order of the report and the lost ones last. The comments that moved get
-// their new quote, context and position written back under the lock (a comment edited or deleted meanwhile is left as is)
+// The comments that moved get their new quote, context and position written back under the lock (a comment edited or
+// deleted meanwhile is left as is)
 export function placeComments(params: { home: string; reportPath: string; index: ReportIndex; target: string | null; data?: CommentFile }): PlacedComment[] {
   const { home, reportPath, index, target } = params;
   const data = params.data ?? readComments(home, reportPath);
@@ -140,8 +136,8 @@ export function placeComments(params: { home: string; reportPath: string; index:
   return placed.sort((a, b) => (a.lost === b.lost ? (a.start ?? 0) - (b.start ?? 0) : a.lost ? 1 : -1));
 }
 
-// A selection made on the page. shownMatches: the page shows the version index was made from, so its positions can be
-// used as they are; otherwise the selection is found again in this version by its text
+// shownMatches: the page shows the version index was made from, so its positions can be used as they are; otherwise
+// the selection is found again in this version by its text
 export type Selection = { start: number; end: number; quote: string; prefix: string; suffix: string };
 
 function anchorFor(index: ReportIndex, selection: Selection, shownMatches: boolean): Pick<StoredComment, "quote" | "prefix" | "suffix" | "start" | "place"> | null {
@@ -190,7 +186,6 @@ export function removeComment(params: { home: string; reportPath: string; id: st
   });
 }
 
-// A comment that lost its place, put on the current selection
 export function reattachComment(params: { home: string; reportPath: string; index: ReportIndex; id: string; selection: Selection; shownMatches: boolean }): boolean {
   const anchor = anchorFor(params.index, params.selection, params.shownMatches);
   if (anchor === null) throw new SelectionGone();
@@ -217,7 +212,6 @@ export type SentComment = {
 
 const visibleQuote = (text: string) => text.trim().replace(/\s*\n\s*/g, "\n");
 
-// The comments placed on index (the Markdown on disk at send time), as they are sent to the window name target
 export function commentsToSend(params: { home: string; reportPath: string; index: ReportIndex; target: string }): { comments: SentComment[]; updated: Map<string, string> } {
   const data = readComments(params.home, params.reportPath);
   const placed = placeComments({ ...params, data });
@@ -247,7 +241,6 @@ export function markSent(params: { home: string; reportPath: string; target: str
   });
 }
 
-// at: when the send was made. A send older than the one recorded is not the latest and is not noted
 export function markReceived(params: { home: string; reportPath: string; target: string; sendId: string; at: string; now?: Date }): void {
   changeComments(params.home, params.reportPath, (data) => {
     const send = data.sends[params.target];

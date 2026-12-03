@@ -41,7 +41,7 @@ const scriptPath = fileURLToPath(import.meta.url);
 const htmlPath = resolve(dirname(scriptPath), "reportboard.html");
 const host = createWindowHost({ name: "reportboard", scriptPath, htmlPath, extraDirs: [OUTBOX_DIR_NAME] });
 const outbox = createOutbox(host);
-// Where the comments are kept. REPORTBOARD_HOME changes it (for verification)
+// REPORTBOARD_HOME is for verification
 const HOME = process.env.REPORTBOARD_HOME || join(homedir(), ".reportboard");
 // Larger files are not treated as a report
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -225,7 +225,6 @@ async function showReport(request: { target: string | null; path: string }): Pro
 
 // ---------------- Window process ----------------
 
-// What a comment operation from the page asks for (docs/design.md "窓のプロセス")
 type CommentRequest =
   | { op: "add"; selection: Selection; body: string; shown: DiskStamp }
   | { op: "edit"; id: string; body: string }
@@ -307,8 +306,7 @@ export function createReportWindow(config: { target: string | null; home: string
     return { report, renderError, comments, missing, waiting };
   }
 
-  // Add, change, delete or attach again a comment. Returns the comments as they are now, or why it failed (the page
-  // keeps what the user wrote)
+  // Errors are returned, so the page can keep what the user wrote
   function comment(request: CommentRequest) {
     if (currentPath === null || shownIndex === null) return { ok: false, error: "not loaded" };
     const reportPath = currentPath;

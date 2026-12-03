@@ -85,7 +85,6 @@ export function indexReport(html: string): ReportIndex {
   return { html: out.join(""), text, blocks: blocks.sort(byStart), headings: headings.sort(byStart), cells: cells.sort(byStart), ledger: ledger.sort(byStart) };
 }
 
-// The innermost block holding the position
 export function blockAt(index: ReportIndex, offset: number): Block | null {
   let found: Block | null = null;
   for (const block of index.blocks) {
@@ -95,7 +94,6 @@ export function blockAt(index: ReportIndex, offset: number): Block | null {
   return found;
 }
 
-// The Markdown line of a position: its block's first line plus the line breaks inside the block before it.
 // Whitespace between blocks belongs to no block, so the nearest character that is not whitespace is used
 // (towards the end for the start of a selection, towards the start for its end)
 export function lineAt(index: ReportIndex, offset: number, toward: "forward" | "backward"): number | null {
@@ -110,7 +108,6 @@ export function lineAt(index: ReportIndex, offset: number, toward: "forward" | "
   return Math.min(line, block.endLine);
 }
 
-// The lines a selection [start, end) covers
 export function linesOf(index: ReportIndex, start: number, end: number): { line: number | null; endLine: number | null } {
   const line = lineAt(index, start, "forward");
   const endLine = lineAt(index, Math.max(start, end - 1), "backward");
@@ -139,7 +136,6 @@ export function readableText(index: ReportIndex, start: number, end: number): st
   return out + index.text.slice(from, end);
 }
 
-// The nearest heading the position is in or after (level 0 and "" before the first one), and the breakdown row it is in
 export function sectionAt(index: ReportIndex, offset: number): { level: number; heading: string; row?: string } {
   let heading: HeadingPlace | null = null;
   for (const h of index.headings) {

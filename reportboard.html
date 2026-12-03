@@ -1269,7 +1269,7 @@ function showActive() {
   for (const card of document.querySelectorAll(".comment-card[data-id]")) card.classList.toggle("is-active", card.dataset.id === activeId);
 }
 
-// Move to a comment's text. A text inside the closed details of a row opens the row first
+// A text inside the closed details of a row opens the row first
 function jumpTo(id) {
   const marks = marksOf(id);
   if (marks.length === 0) return;
@@ -1338,7 +1338,6 @@ document.getElementById("comments-lost").addEventListener("click", showLost);
 $commentsToggle.addEventListener("click", () => $comments.classList.toggle("is-open"));
 document.getElementById("comments-close").addEventListener("click", () => $comments.classList.remove("is-open"));
 
-// Clicking commented text brings its comment forward
 $report.addEventListener("click", (event) => {
   const mark = event.target.closest("mark.comment-mark");
   if (!mark || String(window.getSelection()).length > 0) return;
@@ -1350,7 +1349,6 @@ $report.addEventListener("click", (event) => {
   document.querySelector(`.comment-card[data-id="${CSS.escape(next)}"]`)?.scrollIntoView({ block: "nearest" });
 });
 
-// The "Comment" button next to a selection
 $start.replaceChildren(T.comment, Object.assign(document.createElement("kbd"), { textContent: isMac ? "⌘⌥M" : "Ctrl+Alt+M" }));
 $start.addEventListener("mousedown", (e) => e.preventDefault());
 $start.addEventListener("click", startComment);

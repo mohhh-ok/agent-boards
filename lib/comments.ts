@@ -36,7 +36,6 @@ export type StoredComment = {
   sentTo: Record<string, string>;
 };
 
-// The last send to each window name, and when `wait` / `watch` handed it to the AI
 export type Send = { id: string; at: string; receivedAt?: string };
 export type CommentFile = { file: string; comments: StoredComment[]; sends: Record<string, Send> };
 
@@ -65,9 +64,7 @@ export function readComments(home: string, reportPath: string): CommentFile {
   return { file: reportPath, comments: data.comments, sends: data.sends ?? {} };
 }
 
-// Read, change and write the file under its lock. change returns what the caller gets back. With nothing left the file
-// is deleted (deleting the last comment also forgets the sends: removeComment). A send with only a note to the AI and
-// no comment keeps the file, so the window can show when the AI took it
+// A send with only a note to the AI and no comment keeps the file, so the window can show when the AI took it
 export function changeComments<T>(home: string, reportPath: string, change: (data: CommentFile) => T): T {
   const path = commentsPath(home, reportPath);
   return withLock(path, () => {
