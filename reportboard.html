@@ -633,6 +633,7 @@ const STRINGS = {
     prevTextOpen: (v) => `版 ${v} で変わりました。前の文を見る`,
     prevTextVersion: (v) => `版 ${v}`,
     prevTextLabel: "前の文:",
+    prevTextDiffLabel: "前の文からの違い:",
     prevTextGoneKey: "消えた",
     prevTextAddedKey: "足された",
     prevTextAdded: "（新しく足された所）",
@@ -722,6 +723,7 @@ const STRINGS = {
     prevTextOpen: (v) => `Changed in version ${v}. Show the earlier text`,
     prevTextVersion: (v) => `Version ${v}`,
     prevTextLabel: "Earlier text:",
+    prevTextDiffLabel: "Changes from the earlier text:",
     prevTextGoneKey: "gone",
     prevTextAddedKey: "added",
     prevTextAdded: "(newly added)",
@@ -1951,7 +1953,10 @@ function openPrevText(el, pinned) {
     sample.textContent = text;
     key.append(sample);
   }
-  if (key.childElementCount > 0) close.before(key);
+  if (key.childElementCount > 0) {
+    close.before(key);
+    label.textContent = T.prevTextDiffLabel;
+  }
   const scroll = document.createElement("div");
   scroll.className = "prev-text-scroll";
   scroll.append(body);

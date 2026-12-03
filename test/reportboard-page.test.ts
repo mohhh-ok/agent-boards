@@ -552,6 +552,7 @@ describe("the change marks stay until the user clears them", () => {
     flagOf(page, "The list loads 100 photos at a time and more when you scroll to the end.").click();
     expect(bubble(page)).toBe("Version 1 | The list loads [-60-]{+100+} photos at a time and more when you scroll to the end.");
     expect(prevText(page).querySelector(".prev-text-key")?.textContent).toBe("goneadded");
+    expect(prevText(page).querySelector(".prev-text-head")?.textContent).toBe("Version 1Changes from the earlier text:goneadded");
     // Only added: no "gone" in the key
     flagOf(page, "Result and plan").click();
     expect(bubble(page)).toBe("Version 1 | Result{+ and plan+}");
@@ -559,6 +560,7 @@ describe("the change marks stay until the user clears them", () => {
     flagOf(page, "Entirely different words here.").click();
     expect(bubble(page)).toBe("Version 1 | Short one.");
     expect(prevText(page).querySelector(".prev-text-key")).toBeNull();
+    expect(prevText(page).querySelector(".prev-text-head")?.textContent).toBe("Version 1Earlier text:");
     (prevText(page).querySelector(".prev-text-close") as unknown as HTMLButtonElement).click();
     expect(prevText(page).hidden).toBe(true);
   });
