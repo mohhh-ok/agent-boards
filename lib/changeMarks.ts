@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stampOf, writeFileAtomic } from "./files.ts";
 import { withLock } from "./lock.ts";
-import { decodeEntities } from "./reportText.ts";
+import { walkHtml } from "./reportText.ts";
 
 // hashes[i]: the text of block i; texts[i]: that text as shown to the user, with cells and lines kept apart;
 // parent[i]: the block it sits in, or -1
@@ -44,7 +44,6 @@ export function marksVersion(home: string, reportPath: string): string {
   return `${stamp?.mtimeMs ?? "-"}:${stamp?.size ?? "-"}`;
 }
 
-const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const BLOCK_TAGS = new Set(["tr", "li", "h1", "h2", "h3", "h4"]);
 const TOP_BLOCK_TAGS = new Set(["p", "blockquote", "pre"]);
 
@@ -52,8 +51,6 @@ const TOP_BLOCK_TAGS = new Set(["p", "blockquote", "pre"]);
 // header, list items and headings; nothing inside a breakdown row's details, which a closed row hides
 export function changeBlocks(html: string): ChangeBlocks {
   type Open = { tag: string; block: number; ledgerBody: boolean; thead: boolean };
-  const out: string[] = [];
-  const stack: Open[] = [];
   const texts: string[] = [];
   const shown: string[] = [];
   const parent: number[] = [];
@@ -61,55 +58,33 @@ export function changeBlocks(html: string): ChangeBlocks {
   const addShown = (text: string) => {
     for (const b of openBlocks) shown[b] += text;
   };
-  for (const part of html.split(/(<[^>]*>)/)) {
-    if (part === "") continue;
-    if (!part.startsWith("<")) {
-      const text = decodeEntities(part);
+  const walked = walkHtml<Open>(html, {
+    text: (text, stack) => {
       for (const b of openBlocks) texts[b] += text;
       addShown(stack.some((o) => o.tag === "pre") ? text : text.replace(/\s+/g, " "));
-      out.push(part);
-      continue;
-    }
-    const closing = /^<\/([a-zA-Z0-9]+)\s*>$/.exec(part);
-    if (closing !== null) {
-      const tag = closing[1].toLowerCase();
-      if (tag === "td" || tag === "th") addShown(CELL);
-      else if (LINE_END_TAGS.has(tag)) addShown("\n");
-      const at = stack.findLastIndex((o) => o.tag === tag);
-      if (at !== -1) {
-        for (const open of stack.splice(at)) if (open.block !== -1) openBlocks.splice(openBlocks.indexOf(open.block), 1);
-      }
-      out.push(part);
-      continue;
-    }
-    if (/^<br\b/i.test(part)) addShown("\n");
-    const opening = /^<([a-zA-Z0-9]+)([\s\S]*?)(\/?)>$/.exec(part);
-    if (opening === null) {
-      out.push(part);
-      continue;
-    }
-    const tag = opening[1].toLowerCase();
-    const attrs = opening[2];
-    const inLedgerBody = stack.some((o) => o.ledgerBody);
-    const inThead = stack.some((o) => o.thead);
-    const isBlock = !inLedgerBody && !inThead && (BLOCK_TAGS.has(tag) || (TOP_BLOCK_TAGS.has(tag) && stack.length === 0));
-    if (opening[3] === "/" || VOID_TAGS.has(tag)) {
-      out.push(part);
-      continue;
-    }
-    let block = -1;
-    if (isBlock) {
-      block = texts.length;
+    },
+    open: ({ tag, name, attrs, empty }, stack) => {
+      if (tag === "br") addShown("\n");
+      const element = { tag, block: -1, ledgerBody: /\bclass="[^"]*\bledger-body\b/.test(attrs), thead: tag === "thead" };
+      const inLedgerBody = stack.some((o) => o.ledgerBody);
+      const inThead = stack.some((o) => o.thead);
+      const isBlock = !inLedgerBody && !inThead && (BLOCK_TAGS.has(tag) || (TOP_BLOCK_TAGS.has(tag) && stack.length === 0));
+      if (empty || !isBlock) return { element };
+      element.block = texts.length;
       texts.push("");
       shown.push("");
       parent.push(openBlocks.at(-1) ?? -1);
-      openBlocks.push(block);
-      out.push(`<${opening[1]}${attrs} data-b="${block}">`);
-    } else out.push(part);
-    stack.push({ tag, block, ledgerBody: /\bclass="[^"]*\bledger-body\b/.test(attrs), thead: tag === "thead" });
-  }
+      openBlocks.push(element.block);
+      return { element, html: `<${name}${attrs} data-b="${element.block}">` };
+    },
+    close: (tag, closed) => {
+      if (tag === "td" || tag === "th") addShown(CELL);
+      else if (LINE_END_TAGS.has(tag)) addShown("\n");
+      for (const open of closed) if (open.block !== -1) openBlocks.splice(openBlocks.indexOf(open.block), 1);
+    },
+  });
   const hashes = texts.map((text) => createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 16));
-  return { html: out.join(""), hashes, texts: shown.map(tidyShown), parent };
+  return { html: walked.html, hashes, texts: shown.map(tidyShown), parent };
 }
 
 const CELL = "\u0001";

@@ -23,18 +23,62 @@ export type ReportIndex = {
   ledger: LedgerPlace[];
 };
 
+export type OpeningTag = { tag: string; name: string; attrs: string; slash: string; empty: boolean };
+
+export type HtmlWalk<E extends { tag: string }> = {
+  // text: with its entities turned into characters
+  text(text: string, stack: readonly E[]): void;
+  // tag: lower case; name: as written; slash: "/" when self-closing. empty: a void or self-closing tag, which opens
+  // nothing (element is not kept). html: what to write in place of the tag, when not the tag as it is
+  open(tag: OpeningTag, stack: readonly E[]): { element: E; html?: string };
+  // closed: the elements a closing tag ends, innermost first, already gone from stack; none when nothing open has its tag
+  close(tag: string, closed: E[], stack: readonly E[]): void;
+};
+
+// Walks the tags and text of the HTML, keeping the open elements. Returns the HTML written and the elements left open
+// at the end. Anything else in angle brackets (comments) is written as it is
+export function walkHtml<E extends { tag: string }>(html: string, walk: HtmlWalk<E>): { html: string; unclosed: E[] } {
+  const out: string[] = [];
+  const stack: E[] = [];
+  for (const part of html.split(/(<[^>]*>)/)) {
+    if (part === "") continue;
+    if (!part.startsWith("<")) {
+      walk.text(decodeEntities(part), stack);
+      out.push(part);
+      continue;
+    }
+    const closing = /^<\/([a-zA-Z0-9]+)\s*>$/.exec(part);
+    if (closing !== null) {
+      const tag = closing[1].toLowerCase();
+      const at = stack.findLastIndex((o) => o.tag === tag);
+      walk.close(tag, at === -1 ? [] : stack.splice(at).reverse(), stack);
+      out.push(part);
+      continue;
+    }
+    const opening = /^<([a-zA-Z0-9]+)([\s\S]*?)(\/?)>$/.exec(part);
+    if (opening === null) {
+      out.push(part);
+      continue;
+    }
+    const tag = opening[1].toLowerCase();
+    const empty = opening[3] === "/" || VOID_TAGS.has(tag);
+    const { element, html: written } = walk.open({ tag, name: opening[1], attrs: opening[2], slash: opening[3], empty }, stack);
+    out.push(written ?? part);
+    if (!empty) stack.push(element);
+  }
+  return { html: out.join(""), unclosed: stack };
+}
+
 type Open = { tag: string; attrs: string; start: number };
 
 export function indexReport(html: string): ReportIndex {
   let text = "";
-  const out: string[] = [];
-  const stack: Open[] = [];
   const blocks: Block[] = [];
   const headings: HeadingPlace[] = [];
   const cells: CellPlace[] = [];
   const ledger: LedgerPlace[] = [];
 
-  const close = (open: Open) => {
+  const close = (open: Open, stack: readonly Open[]) => {
     const span = { start: open.start, end: text.length };
     const src = /\sdata-src="(\d+)-(\d+)"/.exec(open.attrs);
     if (src !== null) blocks.push({ ...span, line: Number(src[1]), endLine: Number(src[2]) });
@@ -53,36 +97,22 @@ export function indexReport(html: string): ReportIndex {
     }
   };
 
-  for (const part of html.split(/(<[^>]*>)/)) {
-    if (part === "") continue;
-    if (!part.startsWith("<")) {
-      text += decodeEntities(part);
-      out.push(part);
-      continue;
-    }
-    const closing = /^<\/([a-zA-Z0-9]+)\s*>$/.exec(part);
-    if (closing !== null) {
-      const tag = closing[1].toLowerCase();
-      const at = stack.findLastIndex((o) => o.tag === tag);
-      if (at !== -1) for (const open of stack.splice(at).reverse()) close(open);
-      out.push(part);
-      continue;
-    }
-    const opening = /^<([a-zA-Z0-9]+)([\s\S]*?)(\/?)>$/.exec(part);
-    if (opening === null) {
-      out.push(part);
-      continue;
-    }
-    const tag = opening[1].toLowerCase();
-    const attrs = opening[2];
-    out.push(/\sdata-src="/.test(attrs) ? `<${opening[1]}${attrs} data-o="${text.length}"${opening[3]}>` : part);
-    if (opening[3] === "/" || VOID_TAGS.has(tag)) continue;
-    stack.push({ tag, attrs, start: text.length });
-  }
-  for (const open of stack.splice(0).reverse()) close(open);
+  const walked = walkHtml<Open>(html, {
+    text: (part) => {
+      text += part;
+    },
+    open: ({ tag, name, attrs, slash }) => ({
+      element: { tag, attrs, start: text.length },
+      html: /\sdata-src="/.test(attrs) ? `<${name}${attrs} data-o="${text.length}"${slash}>` : undefined,
+    }),
+    close: (_, closed, stack) => {
+      for (const open of closed) close(open, stack);
+    },
+  });
+  for (const open of walked.unclosed.reverse()) close(open, []);
 
   const byStart = (a: Span, b: Span) => a.start - b.start || b.end - a.end;
-  return { html: out.join(""), text, blocks: blocks.sort(byStart), headings: headings.sort(byStart), cells: cells.sort(byStart), ledger: ledger.sort(byStart) };
+  return { html: walked.html, text, blocks: blocks.sort(byStart), headings: headings.sort(byStart), cells: cells.sort(byStart), ledger: ledger.sort(byStart) };
 }
 
 export function blockAt(index: ReportIndex, offset: number): Block | null {
