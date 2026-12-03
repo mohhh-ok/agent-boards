@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changeBlocks, clearMarks, MarksMoved, marksPath, readMark, recordMarks, UnreadableMarks } from "../lib/changeMarks.ts";
+import { changeBlocks, clearMarks, MarksMoved, marksPath, readMark, recordMarks, unreadMark, UnreadableMarks } from "../lib/changeMarks.ts";
 import { renderReport } from "../lib/report.ts";
 
 // The change marks stay until the user clears them, numbered and coloured by rewrite (docs/design.md "印は使う人が消すまで残す")
@@ -208,5 +208,48 @@ describe("Read on one mark", () => {
     const v1 = show(ctx, V1);
     show(ctx, V2);
     expect(() => readMark({ ...ctx, blocks: v1.blocks, b: v1.view.list[0].b })).toThrow(MarksMoved);
+  });
+});
+
+describe("taking back a Read", () => {
+  const A4 = "# R\n\nOne.\n\nTwo.\n\nThree.\n";
+  const V1 = "# R\n\nOne v1.\n\nTwo.\n\nThree.\n";
+  const V2 = "# R\n\nOne v1.\n\nTwo v2.\n\nThree.\n";
+
+  test("the mark comes back in its version, also after opening again and after the next rewrite", () => {
+    const ctx = setup();
+    show(ctx, A4);
+    show(ctx, V1);
+    const v2 = show(ctx, V2);
+    const { undo } = readMark({ ...ctx, blocks: v2.blocks, b: v2.view.list[0].b });
+    expect(markedTexts(V2, unreadMark({ ...ctx, blocks: v2.blocks, undo }))).toEqual(["One v1.:1", "Two v2.:2"]);
+    expect(show(ctx, V2, clock).marked).toEqual(["One v1.:1", "Two v2.:2"]);
+    expect(show(ctx, V2.replace("Three.", "Three v3.")).marked).toEqual(["One v1.:1", "Two v2.:2", "Three v3.:3"]);
+  });
+
+  test("a nested item and the list item read with it come back together", () => {
+    const ctx = setup();
+    const L = "# R\n\n- Outer\n  - Inner\n";
+    show(ctx, L);
+    const changed = show(ctx, L.replace("Inner", "Inner changed"));
+    const { undo } = readMark({ ...ctx, blocks: changed.blocks, b: changed.view.list[0].b });
+    expect(undo.length).toBe(2);
+    expect(markedTexts(L.replace("Inner", "Inner changed"), unreadMark({ ...ctx, blocks: changed.blocks, undo }))).toEqual(["Inner changed:1"]);
+  });
+
+  test("refused after a rewrite, after clearing, or twice", () => {
+    const ctx = setup();
+    show(ctx, A4);
+    const v1 = show(ctx, V1);
+    const { undo } = readMark({ ...ctx, blocks: v1.blocks, b: v1.view.list[0].b });
+    unreadMark({ ...ctx, blocks: v1.blocks, undo });
+    expect(() => unreadMark({ ...ctx, blocks: v1.blocks, undo })).toThrow(MarksMoved);
+    const again = readMark({ ...ctx, blocks: v1.blocks, b: v1.view.list[0].b });
+    clearMarks({ ...ctx, blocks: v1.blocks });
+    expect(() => unreadMark({ ...ctx, blocks: v1.blocks, undo: again.undo })).toThrow(MarksMoved);
+    const v2 = show(ctx, V2);
+    const third = readMark({ ...ctx, blocks: v2.blocks, b: v2.view.list[0].b });
+    show(ctx, V2.replace("Three.", "Three v3."));
+    expect(() => unreadMark({ ...ctx, blocks: v2.blocks, undo: third.undo })).toThrow(MarksMoved);
   });
 });

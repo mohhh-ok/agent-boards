@@ -92,16 +92,16 @@
     --mark-reach: 10px;
     box-shadow: calc(-1 * var(--mark-reach)) 0 0 var(--tint), calc(-3px - var(--mark-reach)) 0 0 var(--v);
   }
-  .report .is-changed, .report tr.is-changed > td { background: var(--tint); }
+  .report .is-changed:not(tr) { background: var(--tint); }
   .report li.is-changed:not(.ledger-row) { --mark-reach: calc(1.4em + 12px); }
-  .report tr.is-changed { box-shadow: none; background: none; }
+  .report tr.is-changed { box-shadow: none; background: var(--tint); }
   .report blockquote.note.is-changed { border-left-color: transparent; }
   /* The version's number, in the gutter left of the bar. Drawn from data-v, so it is not in the report's text */
   .report .is-changed, .report tr.is-changed > td:first-child { position: relative; }
   .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before {
     content: attr(data-v);
     position: absolute; top: 0; right: calc(100% + var(--mark-reach));
-    min-width: 14px; padding: 0 2px; border-radius: 3px 0 0 3px;
+    box-sizing: border-box; min-width: 14px; padding: 0 2px; border-radius: 3px 0 0 3px;
     background: var(--v); color: #fff;
     font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-style: normal;
     user-select: none; -webkit-user-select: none;
@@ -111,18 +111,17 @@
   .report .is-changed:not(tr), .report table:has(tr.is-changed) :is(td, th):last-child { padding-right: 5.5em; }
   .report tr.is-changed > td:last-child { position: relative; }
   .report .mark-read {
-    position: absolute; top: 3px; right: 6px;
+    position: absolute; top: 2px; right: 6px;
     font: inherit; font-size: 12px; font-weight: 600; line-height: 1.5;
     color: var(--v); background: var(--page); border: 1px solid var(--v); border-radius: 3px;
-    padding: 0 7px; cursor: pointer;
+    padding: 1px 8px; cursor: pointer;
     user-select: none; -webkit-user-select: none;
   }
   .report .mark-read::after { content: attr(aria-label); }
   .report .mark-read:hover { color: var(--page); background: var(--v); }
   .report .mark-read:disabled { opacity: 0.5; cursor: default; }
-  /* The mark gone to from the bar, for a moment */
-  .report .is-changed.is-flash, .report tr.is-changed.is-flash > td { animation: mark-flash 1.2s ease-out; }
-  @keyframes mark-flash { 0%, 40% { outline: 2px solid var(--v); outline-offset: 2px; } 100% { outline: 2px solid transparent; outline-offset: 2px; } }
+  /* The mark gone to from the bar, until the next one */
+  .report .is-changed.is-current { outline: 2px solid var(--v); outline-offset: 1px; }
   /* The second row of the bar, while there are marks: where they are, what each colour is, and the clear button */
   .marks-row {
     flex: 1 0 100%; order: 98;
@@ -139,6 +138,11 @@
   }
   @media (prefers-color-scheme: dark) { .legend-swatch { color: #10131a; } }
   .marks-row .reset-button { margin-left: auto; }
+  /* The entry last pressed, and which mark of its list is on screen */
+  .marks-row .is-current { font-weight: 700; text-decoration: none; }
+  .marks-at { color: var(--text); font-weight: 600; white-space: nowrap; }
+  .marks-at[hidden] { display: none; }
+  .topbar .mark-undo { font-weight: 600; }
 
   /* ---- layout ---- */
   .shell {
@@ -499,6 +503,7 @@
   <span class="dir" id="dir"></span>
   <button type="button" class="text-button lost-jump" id="lost-jump" hidden></button>
   <span class="bar-actions">
+    <button type="button" class="text-button mark-undo" id="mark-undo" data-i18n="markUndo" hidden></button>
     <span class="status" id="status"></span>
     <span class="delivery" id="delivery" aria-live="polite"></span>
     <button type="button" class="text-button comments-toggle" id="comments-toggle" aria-controls="comments"></button>
@@ -517,6 +522,7 @@
   </form>
   <div class="marks-row" id="marks-row" hidden>
     <button type="button" class="text-button changes-jump" id="changes-jump"></button>
+    <span class="marks-at" id="marks-at" aria-live="polite" hidden></span>
     <span class="marks-legend" id="marks-legend"></span>
     <button type="button" class="text-button reset-button" id="reset" data-i18n="resetMarks"></button>
   </div>
@@ -562,7 +568,11 @@ const STRINGS = {
     marksUnreadable: (path) => `変わった所の記録を読めません。上書きしないので、中身を確かめてください: ${path}`,
     versionLegend: (n, time, count) => `版 ${n}　${time} · ${count} か所`,
     versionJump: "この版で変わった所を順に見る",
-    markAt: (i, n) => `変わった所 ${i} / ${n}`,
+    markAt: (i, n) => `${i} / ${n} か所目`,
+    markReadDone: "印を 1 つ消しました",
+    markUndo: "取り消す",
+    markUndone: "印を戻しました",
+    markUndoChanged: "レポートが書き換わったか、ほかの窓で印を消したので、戻せませんでした",
     markRead: "読んだ",
     markReadHint: "この印だけ消します。ほかの印は残ります",
     more: "続きを読む",
@@ -638,7 +648,11 @@ const STRINGS = {
     marksUnreadable: (path) => `The change marks file cannot be read. It is left as it is; check its contents: ${path}`,
     versionLegend: (n, time, count) => `Version ${n}  ${time} · ${count} change${count === 1 ? "" : "s"}`,
     versionJump: "Go through what changed in this version",
-    markAt: (i, n) => `Change ${i} of ${n}`,
+    markAt: (i, n) => `${i} of ${n}`,
+    markReadDone: "Cleared one mark",
+    markUndo: "Undo",
+    markUndone: "The mark is back",
+    markUndoChanged: "The report was rewritten or the marks were cleared in another window, so the mark could not come back",
     markRead: "Read",
     markReadHint: "Clears this mark only. The other marks stay",
     more: "Read more",
@@ -1701,6 +1715,7 @@ const $jump = document.getElementById("changes-jump");
 const $legend = document.getElementById("marks-legend");
 const $reset = document.getElementById("reset");
 const $marksError = document.getElementById("marks-error");
+const $marksAt = document.getElementById("marks-at");
 
 // Today: the time only; another day: the date too
 function versionTime(iso) {
@@ -1750,6 +1765,10 @@ function setMarks(next) {
     changed.push(el);
   }
   changeIndex = 0;
+  jumpKey = null;
+  $marksAt.hidden = true;
+  $jump.after($marksAt);
+  $jump.classList.remove("is-current");
   $jump.textContent = T.changes(changed.length);
   $legend.replaceChildren(
     ...marks.versions
@@ -1771,28 +1790,58 @@ function setMarks(next) {
   $marksRow.hidden = changed.length === 0;
 }
 
-// Each press goes to the next mark, in the order of the report
-// The mark gone to flashes and the bar says which one it is, so a press shows even when the mark was already on screen
+// Each press goes to the next mark, in the order of the report. The mark gone to keeps an outline, the entry pressed
+// stays pressed and "2 / 6" stands next to it, so a press shows even when the mark was already on screen
 let jumpKey = null;
-function jumpToMark(list, key) {
+function jumpToMark(list, key, from) {
   if (key !== jumpKey) changeIndex = 0;
   jumpKey = key;
   if (list.length === 0) return;
   const at = changeIndex % list.length;
   const el = list[at];
   el.scrollIntoView({ block: "center" });
-  for (const other of $report.querySelectorAll(".is-flash")) other.classList.remove("is-flash");
-  void el.offsetWidth;
-  el.classList.add("is-flash");
-  flashStatus(T.markAt(at + 1, list.length));
+  for (const other of document.querySelectorAll(".is-current")) other.classList.remove("is-current");
+  el.classList.add("is-current");
+  from.classList.add("is-current");
+  $marksAt.textContent = T.markAt(at + 1, list.length);
+  from.after($marksAt);
+  $marksAt.hidden = false;
   changeIndex += 1;
 }
 
-$jump.addEventListener("click", () => jumpToMark(changed, "all"));
+$jump.addEventListener("click", () => jumpToMark(changed, "all", $jump));
 $legend.addEventListener("click", (event) => {
   const chip = event.target.closest(".legend-chip");
   if (!chip) return;
-  jumpToMark(changed.filter((el) => el.dataset.v === chip.dataset.v), chip.dataset.v);
+  jumpToMark(changed.filter((el) => el.dataset.v === chip.dataset.v), chip.dataset.v, chip);
+});
+
+// After "Read", for a few seconds: take it back
+const UNDO_MS = 8000;
+const $markUndo = document.getElementById("mark-undo");
+let markUndo = null;
+let markUndoTimer = null;
+function offerUndo(undo) {
+  clearTimeout(markUndoTimer);
+  markUndo = undo?.length ? undo : null;
+  $markUndo.hidden = markUndo === null;
+  if (markUndo) markUndoTimer = setTimeout(() => offerUndo(null), UNDO_MS);
+}
+$markUndo.addEventListener("click", async () => {
+  const undo = markUndo;
+  offerUndo(null);
+  if (!undo) return;
+  try {
+    const result = await window.__reportboardUnreadMark(undo, shownStamp);
+    if (!result.ok) {
+      flashStatus(result.error === "changed" ? T.markUndoChanged : result.error === "unreadable" ? T.marksUnreadable(result.path) : T.marksClearFailed(result.error));
+      return;
+    }
+    setMarks(result);
+    flashStatus(T.markUndone);
+  } catch (error) {
+    flashStatus(T.marksClearFailed(error?.message ?? String(error)));
+  }
 });
 
 $report.addEventListener("click", async (event) => {
@@ -1807,6 +1856,8 @@ $report.addEventListener("click", async (event) => {
       return;
     }
     setMarks(result);
+    flashStatus(T.markReadDone);
+    offerUndo(result.undo);
   } catch (error) {
     flashStatus(T.marksClearFailed(error?.message ?? String(error)));
   } finally {
@@ -1827,6 +1878,7 @@ $reset.addEventListener("click", async () => {
     }
     setMarks(result);
     flashStatus(T.marksCleared);
+    offerUndo(null);
   } catch (error) {
     flashStatus(T.marksClearFailed(error?.message ?? String(error)));
   } finally {

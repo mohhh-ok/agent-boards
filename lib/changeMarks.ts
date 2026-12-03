@@ -224,7 +224,7 @@ export class MarksMoved extends Error {}
 // "Read" on one mark: block b's text is added to the seen version, and so is the text of each block around it that
 // was marked only because b changed inside it. The other marks and the version numbers stay. Throws MarksMoved when the
 // window's rendering is not the latest version recorded (the page is about to get a newer one)
-export function readMark(params: { home: string; reportPath: string; blocks: ChangeBlocks; b: number }): MarksView {
+export function readMark(params: { home: string; reportPath: string; blocks: ChangeBlocks; b: number }): MarksView & { undo: MarkUndo } {
   const { home, reportPath, blocks, b } = params;
   const path = marksPath(home, reportPath);
   return withLock(path, () => {
@@ -237,13 +237,44 @@ export function readMark(params: { home: string; reportPath: string; blocks: Cha
       seen.push(blocks.hashes[i]);
       version[i] = 0;
     };
-    read(b);
+    const undone: MarkUndo = [];
+    const readOne = (i: number) => {
+      if (version[i] !== 0) undone.push({ i, v: version[i], h: blocks.hashes[i] });
+      read(i);
+    };
+    readOne(b);
     const inside = (i: number, outer: number) => {
       for (let p = blocks.parent[i]; p !== -1; p = blocks.parent[p]) if (p === outer) return true;
       return false;
     };
     for (let p = blocks.parent[b]; p !== -1; p = blocks.parent[p]) {
-      if (!version.some((v, i) => v > 0 && inside(i, p))) read(p);
+      if (!version.some((v, i) => v > 0 && inside(i, p))) readOne(p);
+    }
+    writeMarks(path, { ...data, file: reportPath, seen, latest: { ...data.latest, blocks: blocks.hashes, version } });
+    return { ...view(blocks, version, data.versions), undo: undone };
+  });
+}
+
+// What one "Read" changed, so it can be taken back: each block read, the version it had and its text
+export type MarkUndo = { i: number; v: number; h: string }[];
+
+// Taking back a "Read": the marks come back as they were. Throws MarksMoved when the report was rewritten since, or
+// the blocks were read again or cleared (their text is no longer in the seen version)
+export function unreadMark(params: { home: string; reportPath: string; blocks: ChangeBlocks; undo: MarkUndo }): MarksView {
+  const { home, reportPath, blocks, undo } = params;
+  const path = marksPath(home, reportPath);
+  return withLock(path, () => {
+    const data = readMarks(path);
+    if (data === null || data.latest === null || !sameBlocks(data.latest.blocks, blocks.hashes)) throw new MarksMoved();
+    const version = versionsOf(blocks.hashes, data, 0);
+    const seen = [...data.seen];
+    for (const { i, v, h } of undo) {
+      const at = seen.lastIndexOf(h);
+      if (!Number.isInteger(i) || blocks.hashes[i] !== h || version[i] !== 0 || !Number.isInteger(v) || v < 1 || v > data.versions.length || at === -1) {
+        throw new MarksMoved();
+      }
+      seen.splice(at, 1);
+      version[i] = v;
     }
     writeMarks(path, { ...data, file: reportPath, seen, latest: { ...data.latest, blocks: blocks.hashes, version } });
     return view(blocks, version, data.versions);

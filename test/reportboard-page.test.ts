@@ -12,7 +12,7 @@ import { pageWithScripts } from "../scripts/inline-scripts.ts";
 // row counts as clipped and cards are not placed by height
 const PAGE = pageWithScripts("reportboard.html");
 const STUBS = `<script>
-for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardReadMark", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
+for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardReadMark", "__reportboardUnreadMark", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
   window[name] = async (...args) => JSON.parse(JSON.stringify(window.__api[name](...args) ?? null));
 }
 </script>`;
@@ -66,6 +66,7 @@ async function openPage(md: string, options: { target?: string | null; same?: { 
     __reportboardSendComments: (payload) => api.send(payload),
     __reportboardClearMarks: (shown) => api.clearChangeMarks(shown),
     __reportboardReadMark: (b, shown) => api.readChangeMark(b, shown),
+    __reportboardUnreadMark: (undo, shown) => api.unreadChangeMark(undo, shown),
     __reportboardLog: (text) => {
       logs.push(text);
       return null;
@@ -434,13 +435,40 @@ describe("the change marks stay until the user clears them", () => {
     await until(() => marks(page).length === 2, "two marks");
     const jump = page.document.getElementById("changes-jump") as unknown as HTMLButtonElement;
     jump.click();
-    expect(page.document.getElementById("status")?.textContent).toBe("Change 1 of 2");
+    const at = () => page.document.getElementById("marks-at") as unknown as { hidden: boolean; textContent: string; previousElementSibling: Element | null };
+    expect(at().textContent).toBe("1 of 2");
+    expect(at().previousElementSibling?.id).toBe("changes-jump");
     jump.click();
-    expect(page.document.getElementById("status")?.textContent).toBe("Change 2 of 2");
-    expect(page.document.querySelector("#report .is-flash")?.textContent).toBe("Beta changed.");
+    expect(at().textContent).toBe("2 of 2");
+    expect(page.document.querySelector("#report .is-current")?.textContent).toBe("Beta changed.");
     // A version's entry starts from its first mark
-    (page.document.querySelector("#marks-legend .legend-chip") as unknown as HTMLButtonElement).click();
-    expect(page.document.getElementById("status")?.textContent).toBe("Change 1 of 2");
+    const chip = page.document.querySelector("#marks-legend .legend-chip") as unknown as HTMLButtonElement;
+    chip.click();
+    expect(at().textContent).toBe("1 of 2");
+    expect(at().previousElementSibling).toBe(chip as unknown as Element);
+    expect(chip.classList.contains("is-current")).toBe(true);
+    expect(page.document.getElementById("changes-jump")?.classList.contains("is-current")).toBe(false);
+  });
+
+  test("Undo after Read brings the mark back, in its version", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, B);
+    await until(() => marks(page).length === 1, "version 1");
+    rewrite(page.path, C);
+    await until(() => marks(page).length === 2, "version 2");
+    const undo = page.document.getElementById("mark-undo") as unknown as HTMLButtonElement & { hidden: boolean };
+    expect(undo.hidden).toBe(true);
+    (page.document.querySelector("#report .is-changed .mark-read") as unknown as HTMLButtonElement).click();
+    await until(() => marks(page).length === 1, "the read mark to go");
+    expect(undo.hidden).toBe(false);
+    expect(undo.textContent).toBe("Undo");
+    undo.click();
+    await until(() => marks(page).length === 2, "the mark to come back");
+    expect(marks(page)).toEqual(["2:1", "1:0"]);
+    expect(undo.hidden).toBe(true);
+    // Back for good: another window sees it too
+    const other = await openPage(C, { same: { path: page.path, home: page.home } });
+    expect(marks(other)).toEqual(["2:1", "1:0"]);
   });
 
   test("Read clears that mark only, in every window on the report, and adds no text to the block", async () => {

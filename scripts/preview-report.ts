@@ -53,7 +53,7 @@ if (import.meta.main) {
 
   // The bound functions become requests to this server; their answers are what the window process would return
   const stubs = `<script>
-for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardReadMark", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
+for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPoll", "__reportboardComment", "__reportboardSendComments", "__reportboardClearMarks", "__reportboardReadMark", "__reportboardUnreadMark", "__reportboardLog", "__reportboardOpen", "__reportboardClose"]) {
   window[name] = async (...args) => (await fetch("/bind/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) })).json();
 }
 </script>`;
@@ -73,6 +73,7 @@ for (const name of ["__reportboardLoad", "__reportboardReady", "__reportboardPol
     __reportboardSendComments: (payload) => report.send(payload),
     __reportboardClearMarks: (shown) => report.clearChangeMarks(shown),
     __reportboardReadMark: (b, shown) => report.readChangeMark(b, shown),
+    __reportboardUnreadMark: (undo, shown) => report.unreadChangeMark(undo, shown),
     __reportboardLog: (text) => {
       console.error(`page: ${text}`);
       return null;

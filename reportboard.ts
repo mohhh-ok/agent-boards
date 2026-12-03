@@ -34,7 +34,7 @@ import { installEditMenu } from "./editMenu.ts";
 import { OUTBOX_DIR_NAME, createOutbox } from "./lib/outbox.ts";
 import { readComments, UnreadableComments } from "./lib/comments.ts";
 import { commentsPath, sameStamp, stampOf, type DiskStamp } from "./lib/files.ts";
-import { changeBlocks, clearMarks, MarksMoved, marksVersion, readMark, recordMarks, UnreadableMarks, type ChangeBlocks } from "./lib/changeMarks.ts";
+import { changeBlocks, clearMarks, MarksMoved, marksVersion, readMark, recordMarks, unreadMark, UnreadableMarks, type ChangeBlocks, type MarkUndo } from "./lib/changeMarks.ts";
 import { checkedTextFile, createCliErrors, fatal } from "./lib/cli.ts";
 import { addComment, commentsToSend, editComment, markReceived, markSent, placeComments, reattachComment, removeComment, removeLostComments, SelectionGone, type Selection } from "./lib/reportComments.ts";
 
@@ -347,7 +347,22 @@ export function createReportWindow(config: { target: string | null; home: string
     if (!sameStamp(shownBlocks.stamp, shown) || !Number.isInteger(b) || b < 0 || b >= shownBlocks.blocks.hashes.length) return { ok: false, error: "changed" };
     try {
       const version = marksVersion(home, currentPath);
-      const marks = readMark({ home, reportPath: currentPath, blocks: shownBlocks.blocks, b });
+      const { undo, ...marks } = readMark({ home, reportPath: currentPath, blocks: shownBlocks.blocks, b });
+      return { ok: true, marks, undo, marksError: null, marksVersion: version };
+    } catch (error) {
+      if (error instanceof MarksMoved) return { ok: false, error: "changed" };
+      if (error instanceof UnreadableMarks) return { ok: false, error: "unreadable", path: error.path };
+      return { ok: false, error: (error as Error).message };
+    }
+  }
+
+  // Taking back a "Read" with what readChangeMark returned
+  function unreadChangeMark(undo: MarkUndo, shown: DiskStamp) {
+    if (currentPath === null || shownBlocks === null) return { ok: false, error: "not loaded" };
+    if (!sameStamp(shownBlocks.stamp, shown) || !Array.isArray(undo)) return { ok: false, error: "changed" };
+    try {
+      const version = marksVersion(home, currentPath);
+      const marks = unreadMark({ home, reportPath: currentPath, blocks: shownBlocks.blocks, undo });
       return { ok: true, marks, marksError: null, marksVersion: version };
     } catch (error) {
       if (error instanceof MarksMoved) return { ok: false, error: "changed" };
@@ -409,7 +424,7 @@ export function createReportWindow(config: { target: string | null; home: string
     }
   }
 
-  return { open, poll, comment, send, clearChangeMarks, readChangeMark, currentPath: () => currentPath };
+  return { open, poll, comment, send, clearChangeMarks, readChangeMark, unreadChangeMark, currentPath: () => currentPath };
 }
 
 function runWindow(config: WindowConfig) {
@@ -458,6 +473,7 @@ function runWindow(config: WindowConfig) {
   webview.bind("__reportboardSendComments", (payload: { instruction: string }) => report.send(payload));
   webview.bind("__reportboardClearMarks", (shown: DiskStamp) => report.clearChangeMarks(shown));
   webview.bind("__reportboardReadMark", (b: number, shown: DiskStamp) => report.readChangeMark(b, shown));
+  webview.bind("__reportboardUnreadMark", (undo: MarkUndo, shown: DiskStamp) => report.unreadChangeMark(undo, shown));
 
   // The page reports here what went wrong on its side, so it reaches the window's log
   webview.bind("__reportboardLog", (text: string) => {
