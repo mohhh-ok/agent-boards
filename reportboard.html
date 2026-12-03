@@ -141,8 +141,22 @@
   .prev-text-close:hover { background: var(--hover); color: var(--text); }
   .prev-text-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .prev-text-body.is-note { color: var(--sub); }
-  .prev-gone { text-decoration: line-through; text-decoration-color: #c43c3c; background: #fde2e2; color: inherit; border-radius: 2px; }
-  @media (prefers-color-scheme: dark) { .prev-gone { background: #4a1f22; text-decoration-color: #ff9090; } }
+  /* A thin, light line, so a small number under it still reads */
+  .prev-gone {
+    text-decoration: line-through; text-decoration-thickness: 1px; text-decoration-color: rgba(196, 60, 60, 0.7);
+    background: #fde2e2; color: inherit; border-radius: 2px;
+  }
+  .prev-added {
+    text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: #2e8540;
+    background: #e3f4e6; color: inherit; border-radius: 2px;
+  }
+  @media (prefers-color-scheme: dark) {
+    .prev-gone { background: #4a1f22; text-decoration-color: rgba(255, 144, 144, 0.75); }
+    .prev-added { background: #1d3a24; text-decoration-color: #7fcf8f; }
+  }
+  .prev-text-key { margin-left: auto; display: flex; gap: 6px; font-weight: 400; }
+  .prev-text-key > * { padding: 0 4px; }
+  .prev-text-key + .prev-text-close { margin-left: 0; }
   .prev-text-row { border-collapse: collapse; font-size: 13px; }
   .prev-text-row th { color: var(--sub); font-weight: 600; text-align: left; padding: 0 16px 2px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .prev-text-row td { padding: 4px 16px 0 0; vertical-align: top; }
@@ -618,7 +632,9 @@ const STRINGS = {
     markReadHint: "この印だけ消します。ほかの印は残ります",
     prevTextOpen: (v) => `版 ${v} で変わりました。前の文を見る`,
     prevTextVersion: (v) => `版 ${v}`,
-    prevTextLabel: "前:",
+    prevTextLabel: "前の文:",
+    prevTextGoneKey: "消えた",
+    prevTextAddedKey: "足された",
     prevTextAdded: "（新しく足された所）",
     prevTextUnknown: "前の文は記録されていません（印を消した後の書き換えから出ます）",
     prevTextCloseHint: "閉じる（Esc）",
@@ -705,7 +721,9 @@ const STRINGS = {
     markReadHint: "Clears this mark only. The other marks stay",
     prevTextOpen: (v) => `Changed in version ${v}. Show the earlier text`,
     prevTextVersion: (v) => `Version ${v}`,
-    prevTextLabel: "Before:",
+    prevTextLabel: "Earlier text:",
+    prevTextGoneKey: "gone",
+    prevTextAddedKey: "added",
     prevTextAdded: "(newly added)",
     prevTextUnknown: "The earlier text was not recorded (it shows for rewrites after the marks are cleared)",
     prevTextCloseHint: "Close (Esc)",
@@ -1923,6 +1941,17 @@ function openPrevText(el, pinned) {
     body.textContent = T.prevTextAdded;
   } else if (el.tagName === "TR") body = prevRow(el, entry);
   else body.append(...changedText(entry.before, entry.now ?? ""));
+  // What the two marks mean, only when there are marks
+  const key = document.createElement("span");
+  key.className = "prev-text-key";
+  for (const [selector, tag, className, text] of [[".prev-gone", "del", "prev-gone", T.prevTextGoneKey], [".prev-added", "ins", "prev-added", T.prevTextAddedKey]]) {
+    if (!body.querySelector(selector)) continue;
+    const sample = document.createElement(tag);
+    sample.className = className;
+    sample.textContent = text;
+    key.append(sample);
+  }
+  if (key.childElementCount > 0) close.before(key);
   const scroll = document.createElement("div");
   scroll.className = "prev-text-scroll";
   scroll.append(body);
@@ -1960,7 +1989,7 @@ function prevRow(el, entry) {
     table.append(thead);
   }
   const tbody = document.createElement("tbody");
-  tbody.append(row("td", (td, cell, i) => td.append(...changedText(cell, now[i] ?? "", entry.before.replaceAll(CELL_SEP, "")))));
+  tbody.append(row("td", (td, cell, i) => td.append(...changedText(cell, now[i] ?? "", null))));
   table.append(tbody);
   return table;
 }
@@ -1982,43 +2011,60 @@ function changedText(before, now, whole = before) {
       lcs[i * width + j] = a[i] === b[j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
     }
   }
-  const gone = [];
-  for (let i = 0, j = 0; i < a.length; ) {
-    if (j < b.length && a[i] === b[j]) {
-      gone.push(false);
-      i++;
-      j++;
-    } else if (j >= b.length || lcs[(i + 1) * width + j] >= lcs[i * width + j + 1]) {
-      gone.push(!/^\s+$/.test(a[i]));
-      i++;
-    } else j++;
+  // ops: the earlier text and the words added, in order: "=" kept, "-" gone, "+" added
+  const ops = [];
+  for (let i = 0, j = 0; i < a.length || j < b.length; ) {
+    if (i < a.length && j < b.length && a[i] === b[j]) ops.push({ op: "=", t: a[i++] }), j++;
+    else if (j >= b.length || (i < a.length && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1])) ops.push({ op: "-", t: a[i++] });
+    else ops.push({ op: "+", t: b[j++] });
   }
-  for (let i = 1; i < a.length - 1; i++) {
-    if (!gone[i] && a[i].length === 1 && !/\s/.test(a[i]) && gone[i - 1] && gone[i + 1]) gone[i] = true;
+  // A single character or a space kept between two changes is taken into them, so the mark is not cut
+  const changeAt = (k) => k >= 0 && k < ops.length && ops[k].op !== "=";
+  for (let k = 1; k < ops.length - 1; k++) {
+    const { op, t } = ops[k];
+    if (op !== "=" || !(t.length === 1 || /^\s+$/.test(t))) continue;
+    const back = k - 1;
+    const ahead = k + 1;
+    if (!changeAt(back) || !changeAt(ahead)) continue;
+    ops.splice(k, 1, { op: "-", t }, { op: "+", t });
+    k++;
   }
-  const goneLength = a.reduce((n, t, i) => n + (gone[i] ? t.length : 0), 0);
-  if (goneLength === 0 || goneLength * 2 > whole.replace(/\s+/g, "").length) return [before];
+  const length = (kind) => ops.reduce((n, o) => n + (o.op === kind && !/^\s+$/.test(o.t) ? o.t.length : 0), 0);
+  const gone = length("-");
+  const added = length("+");
+  if (gone + added === 0) return [before];
+  if (whole !== null && (gone + added) * 2 > (before + now).replace(/\s+/g, "").length) return [before];
+  // Within a run of changes, what is gone comes first, then what was added in its place
   const out = [];
-  let run = "";
-  let runGone = false;
-  const flush = () => {
-    if (run === "") return;
-    if (runGone) {
-      const del = document.createElement("del");
-      del.className = "prev-gone";
-      del.textContent = run;
-      out.push(del);
-    } else out.push(run);
-    run = "";
+  let kept = "";
+  let del = "";
+  let ins = "";
+  const mark = (tag, className, text) => {
+    if (text.trim() === "") return text;
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    return el;
   };
-  a.forEach((t, i) => {
-    // A space between two gone words stays inside the mark
-    const g = gone[i] || (/^\s+$/.test(t) && runGone && gone[i + 1]);
-    if (g !== runGone) flush();
-    runGone = g;
-    run += t;
-  });
+  const flush = () => {
+    if (del !== "") out.push(mark("del", "prev-gone", del));
+    if (ins !== "") out.push(mark("ins", "prev-added", ins));
+    del = "";
+    ins = "";
+  };
+  for (const { op, t } of ops) {
+    if (op === "=") {
+      flush();
+      kept += t;
+      continue;
+    }
+    if (kept !== "") out.push(kept);
+    kept = "";
+    if (op === "-") del += t;
+    else ins += t;
+  }
   flush();
+  if (kept !== "") out.push(kept);
   return out;
 }
 

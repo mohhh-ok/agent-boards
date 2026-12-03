@@ -503,6 +503,13 @@ describe("the change marks stay until the user clears them", () => {
   const prevText = (page: Page) => page.document.querySelector(".prev-text") as unknown as HTMLElement & { hidden: boolean };
   const flagOf = (page: Page, text: string) =>
     [...page.document.querySelectorAll("#report .is-changed")].find((el) => el.textContent === text)?.querySelector(".mark-flag") as unknown as HTMLButtonElement;
+  // "<version> | <earlier text>", what is gone as [-…-] and what was added as {+…+}
+  const diffText = (node: { childNodes: ArrayLike<unknown> }): string =>
+    [...(node.childNodes as unknown as { nodeName: string; textContent: string; childNodes: ArrayLike<unknown> }[])]
+      .map((n) => (n.nodeName === "DEL" ? `[-${n.textContent}-]` : n.nodeName === "INS" ? `{+${n.textContent}+}` : n.nodeName === "#text" ? n.textContent : diffText(n)))
+      .join("");
+  const bubble = (page: Page) =>
+    `${prevText(page).querySelector(".prev-text-version")?.textContent} | ${diffText(prevText(page).querySelector(".prev-text-scroll")!)}`;
 
   test("pressing a mark's number shows the earlier text, and a block added says so; pressing again closes it", async () => {
     const page = await openPage(A);
@@ -510,10 +517,10 @@ describe("the change marks stay until the user clears them", () => {
     await until(() => marks(page).length === 2, "two marks");
     flagOf(page, "Beta changed.").click();
     expect(prevText(page).hidden).toBe(false);
-    expect(prevText(page).textContent).toBe("Version 1Before:Beta.");
+    expect(bubble(page)).toBe("Version 1 | Beta{+ changed+}.");
     expect(flagOf(page, "Beta changed.").getAttribute("aria-expanded")).toBe("true");
     flagOf(page, "Delta.").click();
-    expect(prevText(page).textContent).toBe("Version 1Before:(newly added)");
+    expect(bubble(page)).toBe("Version 1 | (newly added)");
     flagOf(page, "Delta.").click();
     expect(prevText(page).hidden).toBe(true);
     // Outside the report, so not in its text, and a marked block's text is only its own
@@ -530,23 +537,28 @@ describe("the change marks stay until the user clears them", () => {
     flag.click();
     const cells = (selector: string) => [...prevText(page).querySelectorAll(selector)].map((el) => el.textContent);
     expect(cells(".prev-text-row th")).toEqual(["Item", "Days", "Note"]);
-    expect(cells(".prev-text-row td")).toEqual(["Build", "30", ""]);
-    expect(cells(".prev-gone")).toEqual(["30"]);
+    expect(cells(".prev-text-row td")).toEqual(["Build", "3034", ""]);
+    expect(cells(".prev-text-row .prev-gone")).toEqual(["30"]);
+    expect(cells(".prev-text-row .prev-added")).toEqual(["34"]);
     rewrite(page.path, T.replace("30", "35"));
     await until(() => prevText(page).hidden, "the bubble to close");
   });
 
-  test("what is gone from the earlier text is marked, unless most of it changed; the close button closes it", async () => {
-    const P = "# R\n\nThe list loads 60 photos at a time and more when you scroll to the end.\n\nShort one.\n";
+  test("what is gone and what was added are marked, with a key, unless most of it changed; the close button closes it", async () => {
+    const P = "# R\n\n## Result\n\nThe list loads 60 photos at a time and more when you scroll to the end.\n\nShort one.\n";
     const page = await openPage(P);
-    rewrite(page.path, P.replace("60 photos", "100 photos").replace("Short one.", "Entirely different words here."));
-    await until(() => marks(page).length === 2, "two marks");
+    rewrite(page.path, P.replace("60 photos", "100 photos").replace("Short one.", "Entirely different words here.").replace("## Result", "## Result and plan"));
+    await until(() => marks(page).length === 3, "three marks");
     flagOf(page, "The list loads 100 photos at a time and more when you scroll to the end.").click();
-    expect([...prevText(page).querySelectorAll(".prev-gone")].map((el) => el.textContent)).toEqual(["60"]);
-    expect(prevText(page).querySelector(".prev-text-body")?.textContent).toBe("The list loads 60 photos at a time and more when you scroll to the end.");
+    expect(bubble(page)).toBe("Version 1 | The list loads [-60-]{+100+} photos at a time and more when you scroll to the end.");
+    expect(prevText(page).querySelector(".prev-text-key")?.textContent).toBe("goneadded");
+    // Only added: no "gone" in the key
+    flagOf(page, "Result and plan").click();
+    expect(bubble(page)).toBe("Version 1 | Result{+ and plan+}");
+    expect(prevText(page).querySelector(".prev-text-key")?.textContent).toBe("added");
     flagOf(page, "Entirely different words here.").click();
-    expect(prevText(page).querySelectorAll(".prev-gone").length).toBe(0);
-    expect(prevText(page).querySelector(".prev-text-body")?.textContent).toBe("Short one.");
+    expect(bubble(page)).toBe("Version 1 | Short one.");
+    expect(prevText(page).querySelector(".prev-text-key")).toBeNull();
     (prevText(page).querySelector(".prev-text-close") as unknown as HTMLButtonElement).click();
     expect(prevText(page).hidden).toBe(true);
   });
@@ -561,7 +573,7 @@ describe("the change marks stay until the user clears them", () => {
     (alpha?.querySelector(".mark-read") as unknown as HTMLButtonElement).click();
     await until(() => marks(page).length === 1, "the other window's read to arrive");
     expect(prevText(page).hidden).toBe(false);
-    expect(prevText(page).textContent).toBe("Version 1Before:Beta.");
+    expect(bubble(page)).toBe("Version 1 | Beta{+ changed+}.");
   });
 
   test("the pointer resting on a marked block opens the earlier text; leaving it closes it; Escape closes a pinned one", async () => {
@@ -572,7 +584,7 @@ describe("the change marks stay until the user clears them", () => {
     const Mouse = page.window.MouseEvent;
     block.dispatchEvent(new Mouse("mouseover", { bubbles: true }));
     await until(() => !prevText(page).hidden, "the bubble to open");
-    expect(prevText(page).textContent).toBe("Version 1Before:Beta.");
+    expect(bubble(page)).toBe("Version 1 | Beta{+ changed+}.");
     block.dispatchEvent(new Mouse("mouseout", { bubbles: true, relatedTarget: page.document.body }));
     await until(() => prevText(page).hidden, "the bubble to close");
     flagOf(page, "Beta changed.").click();
