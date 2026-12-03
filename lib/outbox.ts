@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, u
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { WindowHost } from "./windows.ts";
-import { isErrorCode } from "./files.ts";
+import { isErrorCode, writeFileAtomic } from "./files.ts";
 
 export const OUTBOX_DIR_NAME = "outbox";
 const WAIT_POLL_MS = 300;
@@ -34,10 +34,7 @@ export function createOutbox(host: WindowHost) {
     const id = `${Date.now()}-${randomUUID().slice(0, 8)}`;
     const full = { id, target, ...payload };
     prepare(target);
-    // Write under another name and rename, so wait never reads a half-written file
-    const tmp = join(outboxDir(target), `.${id}.tmp`);
-    writeFileSync(tmp, JSON.stringify(full, null, 2) + "\n");
-    renameSync(tmp, join(outboxDir(target), `${id}.json`));
+    writeFileAtomic(join(outboxDir(target), `${id}.json`), JSON.stringify(full, null, 2) + "\n");
     return { id };
   }
 
