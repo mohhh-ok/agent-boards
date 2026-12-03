@@ -499,6 +499,56 @@ describe("the change marks stay until the user clears them", () => {
     await until(() => marks(other).length === 1, "the other window to follow");
   });
 
+  // docs/design.md "印に前の文を出す"
+  const prevText = (page: Page) => page.document.querySelector(".prev-text") as unknown as HTMLElement & { hidden: boolean };
+  const flagOf = (page: Page, text: string) =>
+    [...page.document.querySelectorAll("#report .is-changed")].find((el) => el.textContent === text)?.querySelector(".mark-flag") as unknown as HTMLButtonElement;
+
+  test("pressing a mark's number shows the earlier text, and a block added says so; pressing again closes it", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, B.replace("Gamma.", "Gamma.\n\nDelta."));
+    await until(() => marks(page).length === 2, "two marks");
+    flagOf(page, "Beta changed.").click();
+    expect(prevText(page).hidden).toBe(false);
+    expect(prevText(page).textContent).toBe("Version 1Before:Beta.");
+    expect(flagOf(page, "Beta changed.").getAttribute("aria-expanded")).toBe("true");
+    flagOf(page, "Delta.").click();
+    expect(prevText(page).textContent).toBe("Version 1Before:(newly added)");
+    flagOf(page, "Delta.").click();
+    expect(prevText(page).hidden).toBe(true);
+    // Outside the report, so not in its text, and a marked block's text is only its own
+    expect(page.document.querySelector("#report .prev-text")).toBeNull();
+    expect(page.document.querySelector("#report .is-changed")?.textContent).toBe("Beta changed.");
+  });
+
+  test("the earlier text of a table row has its cells apart; a new rewrite closes the bubble", async () => {
+    const T = "# R\n\n| Item | Days |\n| --- | --- |\n| Build | 30 |\n";
+    const page = await openPage(T);
+    rewrite(page.path, T.replace("30", "34"));
+    await until(() => marks(page).length === 1, "the row's mark");
+    const flag = page.document.querySelector("#report tr.is-changed td:first-child .mark-flag") as unknown as HTMLButtonElement;
+    flag.click();
+    expect(prevText(page).textContent).toBe("Version 1Before:Build │ 30");
+    rewrite(page.path, T.replace("30", "35"));
+    await until(() => prevText(page).hidden, "the bubble to close");
+  });
+
+  test("the pointer resting on a marked block opens the earlier text; leaving it closes it; Escape closes a pinned one", async () => {
+    const page = await openPage(A);
+    rewrite(page.path, B);
+    await until(() => marks(page).length === 1, "version 1");
+    const block = page.document.querySelector("#report .is-changed")!;
+    const Mouse = page.window.MouseEvent;
+    block.dispatchEvent(new Mouse("mouseover", { bubbles: true }));
+    await until(() => !prevText(page).hidden, "the bubble to open");
+    expect(prevText(page).textContent).toBe("Version 1Before:Beta.");
+    block.dispatchEvent(new Mouse("mouseout", { bubbles: true, relatedTarget: page.document.body }));
+    await until(() => prevText(page).hidden, "the bubble to close");
+    flagOf(page, "Beta changed.").click();
+    page.document.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(prevText(page).hidden).toBe(true);
+  });
+
   test("the version tags are not part of the report's text: a comment on a marked block keeps its quote", async () => {
     const page = await openPage(A);
     rewrite(page.path, B);

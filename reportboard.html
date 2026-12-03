@@ -99,17 +99,35 @@
   .report tr.is-changed > td { background: var(--tint); }
   .report tr.is-changed > td:first-child { box-shadow: calc(-1 * var(--mark-reach)) 0 0 var(--tint), calc(-3px - var(--mark-reach)) 0 0 var(--v); }
   .report blockquote.note.is-changed { border-left-color: transparent; }
-  /* The version's number, in the gutter left of the bar. Drawn from data-v, so it is not in the report's text */
+  /* The version's number, in the gutter left of the bar. A button that opens the earlier text; the number is drawn from
+     data-v, so it is not in the report's text */
   .report .is-changed, .report tr.is-changed > td:first-child { position: relative; }
-  .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before {
-    content: attr(data-v);
+  .report .mark-flag {
     position: absolute; top: 0; right: calc(100% + var(--mark-reach));
-    box-sizing: border-box; min-width: 14px; padding: 0 2px; border-radius: 3px 0 0 3px;
-    background: var(--v); color: #fff;
-    font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-style: normal;
+    box-sizing: border-box; min-width: 14px; padding: 0 2px; margin: 0; border: 0; border-radius: 3px 0 0 3px;
+    background: var(--v); color: #fff; cursor: pointer;
+    font: inherit; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-style: normal;
     user-select: none; -webkit-user-select: none;
   }
-  @media (prefers-color-scheme: dark) { .report .is-changed:not(tr)::before, .report tr.is-changed > td:first-child::before { color: #10131a; } }
+  .report .mark-flag::after { content: attr(data-v); }
+  /* A larger place to press than the small flag */
+  .report .mark-flag::before { content: ""; position: absolute; inset: -4px; }
+  .report .mark-flag[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--page), 0 0 0 3px var(--v); }
+  @media (prefers-color-scheme: dark) { .report .mark-flag { color: #10131a; } }
+  /* The earlier text of a mark, under the block (or above it when there is no room), never over the block itself */
+  .prev-text {
+    position: absolute; z-index: 9; box-sizing: border-box;
+    max-height: min(40vh, 18em); overflow: auto;
+    padding: 8px 12px 10px; border: 1px solid var(--line); border-top: 3px solid var(--v); border-radius: 6px;
+    background: var(--page); color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+    font-size: 14px; line-height: 1.6;
+  }
+  .prev-text[hidden] { display: none; }
+  .prev-text-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--sub); font-size: 12px; font-weight: 600; }
+  .prev-text-version { padding: 0 6px; border-radius: 3px; background: var(--v); color: #fff; line-height: 18px; }
+  @media (prefers-color-scheme: dark) { .prev-text-version { color: #10131a; } }
+  .prev-text-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .prev-text-body.is-note { color: var(--sub); }
   /* "Read" at the top right of a marked block, in room kept free for it so it never covers the text */
   /* A table keeps the room until the report is shown again, so its numbers do not move when its last mark is read */
   .report :is(.is-changed, .has-undo):not(tr), .report table.keeps-mark-room :is(td, th):last-child { padding-right: 6em; }
@@ -580,6 +598,11 @@ const STRINGS = {
     markUndoChanged: "レポートが書き換わったか、ほかの窓で印を消したので、戻せませんでした",
     markRead: "読んだ",
     markReadHint: "この印だけ消します。ほかの印は残ります",
+    prevTextOpen: (v) => `版 ${v} で変わりました。前の文を見る`,
+    prevTextVersion: (v) => `版 ${v}`,
+    prevTextLabel: "前:",
+    prevTextAdded: "（新しく足された所）",
+    prevTextUnknown: "前の文は記録されていません（印を消した後の書き換えから出ます）",
     more: "続きを読む",
     less: "閉じる",
     close: "閉じる",
@@ -661,6 +684,11 @@ const STRINGS = {
     markUndoChanged: "The report was rewritten or the marks were cleared in another window, so the mark could not come back",
     markRead: "Read",
     markReadHint: "Clears this mark only. The other marks stay",
+    prevTextOpen: (v) => `Changed in version ${v}. Show the earlier text`,
+    prevTextVersion: (v) => `Version ${v}`,
+    prevTextLabel: "Before:",
+    prevTextAdded: "(newly added)",
+    prevTextUnknown: "The earlier text was not recorded (it shows for rewrites after the marks are cleared)",
     more: "Read more",
     less: "Show less",
     close: "Close",
@@ -1746,20 +1774,32 @@ function setMarks(next) {
     delete el.dataset.v;
     delete el.dataset.c;
   }
-  for (const button of $report.querySelectorAll(".mark-read")) button.remove();
+  for (const button of $report.querySelectorAll(".mark-read, .mark-flag")) button.remove();
   for (const el of document.querySelectorAll(".is-current")) el.classList.remove("is-current");
+  closePrevText();
   const marks = next.marks ?? { list: [], versions: [] };
   marksVersions = marks.versions;
   changed = [];
-  for (const { b, v } of marks.list) {
+  markEntries = new Map();
+  for (const entry of marks.list) {
+    const { b, v } = entry;
     const el = $report.querySelector(`[data-b="${b}"]`);
     if (!el) continue;
+    markEntries.set(String(b), entry);
     el.classList.add("is-changed");
     el.dataset.v = String(v);
     el.dataset.c = String(colorOf(v));
-    // The number is drawn by CSS from data-v, so it is not in the report's text. A row draws it in its first cell
-    const cell = el.tagName === "TR" ? el.cells[0] : null;
-    if (cell) cell.dataset.v = String(v);
+    // The flag with the number, which opens the earlier text. A row puts it in its first cell
+    const flag = document.createElement("button");
+    flag.type = "button";
+    flag.className = "mark-flag";
+    flag.dataset.ui = "";
+    flag.dataset.v = String(v);
+    flag.dataset.flag = String(b);
+    flag.setAttribute("aria-label", T.prevTextOpen(v));
+    flag.setAttribute("aria-expanded", "false");
+    flag.title = T.prevTextOpen(v);
+    (el.tagName === "TR" ? el.cells[0] : el)?.prepend(flag);
     el.closest("table")?.classList.add("keeps-mark-room");
     // "Read": its label is drawn by CSS from aria-label, so the button adds no text to the block
     const read = document.createElement("button");
@@ -1797,6 +1837,140 @@ function setMarks(next) {
   $marksRow.hidden = changed.length === 0;
   if (markUndo !== null) placeUndo();
 }
+
+// The earlier text of a mark: what the block was when the user last saw it. Opens after the pointer rests on a marked
+// block, and stays open from a press on the flag (for touch and the keyboard). One bubble, outside the report, so it is
+// never in the report's text
+let markEntries = new Map();
+const $prevText = document.createElement("div");
+$prevText.className = "prev-text";
+$prevText.dataset.ui = "";
+$prevText.setAttribute("role", "dialog");
+$prevText.hidden = true;
+document.body.append($prevText);
+const PREV_OPEN_MS = 400;
+const PREV_CLOSE_MS = 200;
+let prevShownFor = null;
+let prevPinned = false;
+let prevOpenTimer = null;
+let prevCloseTimer = null;
+
+function closePrevText() {
+  clearTimeout(prevOpenTimer);
+  clearTimeout(prevCloseTimer);
+  $prevText.hidden = true;
+  prevShownFor = null;
+  prevPinned = false;
+  for (const flag of $report.querySelectorAll('.mark-flag[aria-expanded="true"]')) flag.setAttribute("aria-expanded", "false");
+}
+
+function openPrevText(el, pinned) {
+  const entry = markEntries.get(el.dataset.b);
+  if (!entry) return;
+  clearTimeout(prevOpenTimer);
+  clearTimeout(prevCloseTimer);
+  if (prevShownFor === el && $prevText.hidden === false) {
+    prevPinned ||= pinned;
+    if (pinned) el.querySelector(".mark-flag")?.setAttribute("aria-expanded", "true");
+    return;
+  }
+  closePrevText();
+  const head = document.createElement("div");
+  head.className = "prev-text-head";
+  const version = document.createElement("span");
+  version.className = "prev-text-version";
+  version.textContent = T.prevTextVersion(entry.v);
+  head.append(version, T.prevTextLabel);
+  const body = document.createElement("p");
+  body.className = "prev-text-body";
+  if (!Object.hasOwn(entry, "before")) {
+    body.classList.add("is-note");
+    body.textContent = T.prevTextUnknown;
+  } else if (entry.before === null) {
+    body.classList.add("is-note");
+    body.textContent = T.prevTextAdded;
+  } else body.textContent = entry.before;
+  $prevText.replaceChildren(head, body);
+  $prevText.dataset.c = el.dataset.c;
+  $prevText.setAttribute("aria-label", T.prevTextVersion(entry.v));
+  $prevText.hidden = false;
+  placePrevText(el);
+  prevShownFor = el;
+  prevPinned = pinned;
+  el.querySelector(".mark-flag")?.setAttribute("aria-expanded", pinned ? "true" : "false");
+}
+
+// Under the block, its left edge with the block's (a row's with its table's); above it when only that fits
+function placePrevText(el) {
+  const block = (el.tagName === "TR" ? el.closest("table") : el).getBoundingClientRect();
+  const row = el.getBoundingClientRect();
+  const column = $report.getBoundingClientRect();
+  const width = Math.min(column.width, 40 * parseFloat(getComputedStyle($prevText).fontSize));
+  $prevText.style.width = `${width}px`;
+  const left = Math.max(8, Math.min(block.left, document.documentElement.clientWidth - width - 8));
+  $prevText.style.left = `${left + window.scrollX}px`;
+  const height = $prevText.offsetHeight;
+  const gap = 6;
+  const below = window.innerHeight - row.bottom - gap;
+  const top = below < height && row.top - gap - height >= 0 ? row.top - gap - height : row.bottom + gap;
+  $prevText.style.top = `${top + window.scrollY}px`;
+}
+
+function markedBlockOf(target) {
+  const el = target?.closest?.(".is-changed");
+  return el && $report.contains(el) ? el : null;
+}
+
+$report.addEventListener("mouseover", (event) => {
+  const el = markedBlockOf(event.target);
+  if (!el) return;
+  clearTimeout(prevCloseTimer);
+  if (prevShownFor === el || prevPinned) return;
+  clearTimeout(prevOpenTimer);
+  // Not while the user is selecting text or holding a button down
+  if (event.buttons !== 0) return;
+  prevOpenTimer = setTimeout(() => {
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    openPrevText(el, false);
+  }, PREV_OPEN_MS);
+});
+function leavePrevText(event) {
+  const to = event.relatedTarget;
+  if (to && (to === $prevText || $prevText.contains(to) || (prevShownFor && prevShownFor.contains(to)))) return;
+  if (!prevShownFor || markedBlockOf(to) !== prevShownFor) clearTimeout(prevOpenTimer);
+  if (prevPinned || $prevText.hidden) return;
+  clearTimeout(prevCloseTimer);
+  prevCloseTimer = setTimeout(closePrevText, PREV_CLOSE_MS);
+}
+$report.addEventListener("mouseout", leavePrevText);
+$prevText.addEventListener("mouseout", leavePrevText);
+$prevText.addEventListener("mouseover", () => clearTimeout(prevCloseTimer));
+$report.addEventListener("mousedown", () => clearTimeout(prevOpenTimer));
+
+$report.addEventListener("click", (event) => {
+  const flag = event.target.closest?.(".mark-flag");
+  if (!flag) return;
+  event.stopPropagation();
+  const el = $report.querySelector(`[data-b="${flag.dataset.flag}"]`);
+  if (!el) return;
+  if (prevShownFor === el && prevPinned) closePrevText();
+  else openPrevText(el, true);
+}, true);
+document.addEventListener("mousedown", (event) => {
+  if ($prevText.hidden || !prevPinned) return;
+  if ($prevText.contains(event.target) || event.target.closest?.(".mark-flag")) return;
+  closePrevText();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $prevText.hidden) return;
+  const flag = prevShownFor?.querySelector(".mark-flag");
+  closePrevText();
+  if (flag && document.activeElement && $prevText.contains(document.activeElement)) flag.focus();
+});
+window.addEventListener("resize", () => {
+  if (prevShownFor && !$prevText.hidden) placePrevText(prevShownFor);
+});
 
 // Each press goes to the next mark, in the order of the report. The mark gone to keeps an outline, the entry pressed
 // stays pressed and "2 / 6" stands after the version entries (there, it moves no entry), so a press shows even when the
