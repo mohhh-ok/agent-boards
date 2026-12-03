@@ -2,11 +2,10 @@
 // The window never writes the Markdown. Every window showing the same report reads and writes the same file, and every
 // change is made under a per-file lock, so two windows (and `wait` noting that the AI took a send) never undo each other
 // (docs/design.md "保存（lib/comments.ts）").
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { commentsPath, writeFileAtomic } from "./files.ts";
-import { releaseLock, tryLock } from "./lock.ts";
+import { withLock } from "./lock.ts";
 import type { LedgerPart } from "./reportText.ts";
 
 // Where a comment was made, for placing it again when its text is gone (lib/reportComments.ts). Texts have their
@@ -45,11 +44,6 @@ export class UnreadableComments extends Error {
   }
 }
 
-const LOCK_RETRY_MS = 5;
-const LOCK_WAIT_MS = 15_000;
-// A lock left by a killed process is taken over after this long (a change takes milliseconds)
-const LOCK_STALE_MS = 10_000;
-
 // Throws UnreadableComments when the file is there but is not a comments file; nothing is then written over it
 export function readComments(home: string, reportPath: string): CommentFile {
   const path = commentsPath(home, reportPath);
@@ -78,21 +72,4 @@ export function changeComments<T>(home: string, reportPath: string, change: (dat
 
 export function newCommentId(): string {
   return `c-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-}
-
-function withLock<T>(path: string, change: () => T): T {
-  mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
-  const lock = `${path}.lock`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  let token = tryLock(lock, LOCK_STALE_MS);
-  while (token === null) {
-    if (Date.now() > deadline) throw new Error(`could not lock ${lock}`);
-    Bun.sleepSync(LOCK_RETRY_MS);
-    token = tryLock(lock, LOCK_STALE_MS);
-  }
-  try {
-    return change();
-  } finally {
-    releaseLock(lock, token);
-  }
 }

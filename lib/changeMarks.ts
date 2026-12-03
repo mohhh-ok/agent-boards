@@ -3,10 +3,10 @@
 // Kept per report in <home>/marks/<sha256 of the report's absolute path>.json, shared by every window. Only the
 // "Clear the change marks" button moves the seen version forward (clearMarks); a rendering only adds versions.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { stampOf, writeFileAtomic } from "./files.ts";
-import { releaseLock, tryLock } from "./lock.ts";
+import { withLock } from "./lock.ts";
 import { decodeEntities } from "./reportText.ts";
 
 // hashes[i]: the text of block i; texts[i]: that text as shown to the user, with cells and lines kept apart;
@@ -145,27 +145,6 @@ function readMarks(path: string): MarksFile | null {
     throw new UnreadableMarks(path, "not a change marks file");
   }
   return data as MarksFile;
-}
-
-const LOCK_RETRY_MS = 5;
-const LOCK_WAIT_MS = 15_000;
-const LOCK_STALE_MS = 10_000;
-
-function withLock<T>(path: string, change: () => T): T {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const lock = `${path}.lock`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  let token = tryLock(lock, LOCK_STALE_MS);
-  while (token === null) {
-    if (Date.now() > deadline) throw new Error(`could not lock ${lock}`);
-    Bun.sleepSync(LOCK_RETRY_MS);
-    token = tryLock(lock, LOCK_STALE_MS);
-  }
-  try {
-    return change();
-  } finally {
-    releaseLock(lock, token);
-  }
 }
 
 function counts(hashes: string[]): Map<string, number> {

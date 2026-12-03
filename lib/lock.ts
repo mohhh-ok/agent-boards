@@ -1,9 +1,32 @@
 // A lock between processes: a directory made with mkdir (atomic), holding the owner's token. How long to wait and how
 // to sleep between tries are the caller's
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isErrorCode, mtimeOf } from "./files.ts";
+
+const LOCK_RETRY_MS = 5;
+const LOCK_WAIT_MS = 15_000;
+// A lock left by a killed process is taken over after this long (a change takes milliseconds)
+const LOCK_STALE_MS = 10_000;
+
+// Runs change holding <path>.lock, made next to path; throws when another holds it longer than LOCK_WAIT_MS
+export function withLock<T>(path: string, change: () => T): T {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const lock = `${path}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let token = tryLock(lock, LOCK_STALE_MS);
+  while (token === null) {
+    if (Date.now() > deadline) throw new Error(`could not lock ${lock}`);
+    Bun.sleepSync(LOCK_RETRY_MS);
+    token = tryLock(lock, LOCK_STALE_MS);
+  }
+  try {
+    return change();
+  } finally {
+    releaseLock(lock, token);
+  }
+}
 
 const ownerFile = (lock: string) => join(lock, "owner");
 
