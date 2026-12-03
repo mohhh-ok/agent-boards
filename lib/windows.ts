@@ -11,6 +11,7 @@ import { existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { basename, join } from "node:path";
 import type { Lang } from "./lang.ts";
 import { isErrorCode } from "./files.ts";
+import { releaseLock, tryLock } from "./lock.ts";
 
 export const READY_TIMEOUT_MS = 20_000;
 export const ACK_POLL_MS = 100;
@@ -70,33 +71,28 @@ export function createWindowHost(options: WindowHostOptions) {
     for (const dir of [targetsDir, acksDir, logsDir, boardsDir, ...extraDirs]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
 
-  // Take the lock by the atomicity of mkdir. A lock left by a killed owner is taken over once it is older than the wait
+  const heldLocks = new Map<string, string>();
+
+  // A lock left by a killed owner is taken over once it is older than the wait
   async function acquireTargetLock(target: string): Promise<boolean> {
     const path = lockPath(target);
     const deadline = Date.now() + LOCK_WAIT_MS;
     while (Date.now() < deadline) {
-      try {
-        mkdirSync(path);
+      const token = tryLock(path, LOCK_WAIT_MS);
+      if (token !== null) {
+        heldLocks.set(target, token);
         return true;
-      } catch (error) {
-        if (!isErrorCode(error, "EEXIST")) throw error;
-        let lockedAt: number;
-        try {
-          lockedAt = statSync(path).mtimeMs;
-        } catch (statError) {
-          // The holder released it between our mkdir and stat: try again right away
-          if (isErrorCode(statError, "ENOENT")) continue;
-          throw statError;
-        }
-        if (Date.now() - lockedAt > LOCK_WAIT_MS) rmSync(path, { recursive: true, force: true });
-        await Bun.sleep(ACK_POLL_MS);
       }
+      await Bun.sleep(ACK_POLL_MS);
     }
     return false;
   }
 
   function releaseTargetLock(target: string): void {
-    rmSync(lockPath(target), { recursive: true, force: true });
+    const token = heldLocks.get(target);
+    if (token === undefined) return;
+    heldLocks.delete(target);
+    releaseLock(lockPath(target), token);
   }
 
   // Clean up old files left unread in boards/ and acks/. Their readers normally delete them, but when the launcher

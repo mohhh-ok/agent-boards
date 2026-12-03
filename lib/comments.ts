@@ -2,10 +2,11 @@
 // The window never writes the Markdown. Every window showing the same report reads and writes the same file, and every
 // change is made under a per-file lock, so two windows (and `wait` noting that the AI took a send) never undo each other
 // (docs/design.md "保存（lib/comments.ts）").
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { commentsPath, isErrorCode, writeFileAtomic } from "./files.ts";
+import { commentsPath, writeFileAtomic } from "./files.ts";
+import { releaseLock, tryLock } from "./lock.ts";
 import type { LedgerPart } from "./reportText.ts";
 
 // Where a comment was made, for placing it again when its text is gone (lib/reportComments.ts). Texts have their
@@ -86,24 +87,15 @@ function withLock<T>(path: string, change: () => T): T {
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
   const lock = `${path}.lock`;
   const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error) {
-      if (!isErrorCode(error, "EEXIST")) throw error;
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { recursive: true, force: true });
-      } catch (statError) {
-        if (!isErrorCode(statError, "ENOENT")) throw statError;
-      }
-      if (Date.now() > deadline) throw new Error(`could not lock ${lock}`);
-      Bun.sleepSync(LOCK_RETRY_MS);
-    }
+  let token = tryLock(lock, LOCK_STALE_MS);
+  while (token === null) {
+    if (Date.now() > deadline) throw new Error(`could not lock ${lock}`);
+    Bun.sleepSync(LOCK_RETRY_MS);
+    token = tryLock(lock, LOCK_STALE_MS);
   }
   try {
     return change();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    releaseLock(lock, token);
   }
 }
